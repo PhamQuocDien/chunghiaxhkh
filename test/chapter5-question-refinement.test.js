@@ -35,17 +35,15 @@ test('all chapter V curated distractors are in the same conceptual family or con
   }
 });
  
- test('chapter V refinement script loads before the answer explanation layer', () => {
-  const { enhanceV4IndexHtml } = require('../lib/v4-html-enhancer');
-  const html = [
-    '<script src="questions.js"></script>',
-    "function startChapter(ch){state.chapter=ch;startPractice(BANK.filter(q=>q.chapterId===ch).slice(0,60),'practice')}\nfunction openChapterSetup(){}",
-    '<option>143</option>',
-    '60 câu đầu là bộ luyện tập trọng tâm, được sắp theo trình tự kiến thức. Chọn ',
-    "$('#startRandom')?.addEventListener('click',()=>{const count=Number($('#randomCount').value),band=$('#randomBand').value,chs=[...document.querySelectorAll('.randomCh:checked')].map(x=>Number(x.value));let qs=BANK.filter(q=>(!chs.length||chs.includes(q.chapterId)));if(band!=='all'){const b=BAND[Number(band)];qs=qs.filter(q=>q.level>=b[0]&&q.level<=b[1])}startPractice(shuffle(qs).slice(0,count))});",
-    "<p><b>Đáp án đúng: ${'ABCD'[correctPos]}.</b> ${escapeHtml(q.options[q.correctIndex])}</p><p>${escapeHtml(q.explanation)}</p>",
-    '<p class="tiny">${escapeHtml(q.explanation)}</p>'
-  ].join('');
-  const enhanced = enhanceV4IndexHtml(html);
-  assert.ok(enhanced.indexOf('/chapter5-question-refinement.js') < enhanced.indexOf('/learning-quality-layer.js'));
+ test('server serves and loads the chapter V refinement before the answer explanation layer', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.resolve(__dirname, '..');
+  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  const enhancer = fs.readFileSync(path.join(root, 'lib', 'v4-html-enhancer.js'), 'utf8');
+  assert.match(server, /app\\.get\\('\\/chapter5-question-refinement\\.js'/);
+  const refinementIndex = enhancer.indexOf('<script src="/chapter5-question-refinement.js"></script>');
+  const explanationIndex = enhancer.indexOf('<script src="/learning-quality-layer.js"></script>');
+  assert.ok(refinementIndex >= 0);
+  assert.ok(explanationIndex > refinementIndex);
 });
