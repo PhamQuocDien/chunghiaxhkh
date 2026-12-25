@@ -221,7 +221,7 @@
           writeSnapshot(merged); location.reload(); return;
         }
       }
-      setStatus(lastSyncAt ? `Đã đồng bộ lúc ${new Date(lastSyncAt).toLocaleTimeString('vi-VN')}.` : 'Tài khoản đã kết nối.');
+      await syncNow();
     } catch (error) {
       if (/hết hạn|không hợp lệ|đăng nhập/i.test(error.message)) {
         localStorage.removeItem(TOKEN_KEY); showAccount(null);
