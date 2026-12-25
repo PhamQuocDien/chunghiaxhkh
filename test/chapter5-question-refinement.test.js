@@ -41,7 +41,7 @@ test('all chapter V curated distractors are in the same conceptual family or con
   const root = path.resolve(__dirname, '..');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   const enhancer = fs.readFileSync(path.join(root, 'lib', 'v4-html-enhancer.js'), 'utf8');
-  assert.match(server, /app\\.get\\('\\/chapter5-question-refinement\\.js'/);
+  assert.ok(server.includes("app.get('/chapter5-question-refinement.js'"));
   const refinementIndex = enhancer.indexOf('<script src="/chapter5-question-refinement.js"></script>');
   const explanationIndex = enhancer.indexOf('<script src="/learning-quality-layer.js"></script>');
   assert.ok(refinementIndex >= 0);
