@@ -628,23 +628,30 @@
 
   function renderOptionAnalysis(q, selectedOriginalIndex, bank, order) {
     const displayOrder = Array.isArray(order) && order.length === 4 ? order : (Array.isArray(q._optionOrder) ? q._optionOrder : [0, 1, 2, 3]);
+    const flags = Array.isArray(q.qualityFlags) ? q.qualityFlags : [];
     const rows = displayOrder.map((originalIndex, displayIndex) => {
       const isCorrect = originalIndex === q.correctIndex;
       const isSelected = selectedOriginalIndex !== undefined && selectedOriginalIndex !== null && Number(selectedOriginalIndex) === originalIndex;
-      const reason = q.optionExplanations && q.optionExplanations[originalIndex] ? q.optionExplanations[originalIndex] : (isCorrect ? q.explanation : explainFallback(q, originalIndex, bank));
-      const status = isCorrect ? 'ĐÁP ÁN ĐÚNG' : isSelected ? 'BẠN CHỌN · SAI' : 'PHƯƠNG ÁN SAI';
-      const cls = isCorrect ? 'good' : isSelected ? 'bad' : 'neutral';
-      return `<div class="option-analysis-row ${cls}"><div class="option-analysis-head"><b>${'ABCD'[displayIndex]}. ${escapeHtml(q.options[originalIndex])}</b><span>${status}${isSelected && isCorrect ? ' · BẠN CHỌN' : ''}</span></div><p>${escapeHtml(reason)}</p></div>`;
+      const reviewFlag = flags.find(flag => flag.optionIndex === originalIndex);
+      const reason = reviewFlag ? reviewFlag.message : (q.optionExplanations && q.optionExplanations[originalIndex] ? q.optionExplanations[originalIndex] : (isCorrect ? q.explanation : explainFallback(q, originalIndex, bank)));
+      const status = isCorrect ? 'ĐÁP ÁN ĐÚNG' : reviewFlag ? 'CẦN RÀ SOÁT' : isSelected ? 'BẠN CHỌN · SAI' : 'PHƯƠNG ÁN SAI';
+      const cls = isCorrect ? 'good' : reviewFlag ? 'review' : isSelected ? 'bad' : 'neutral';
+      return '<div class="option-analysis-row ' + cls + '"><div class="option-analysis-head"><b>' + 'ABCD'[displayIndex] + '. ' + escapeHtml(q.options[originalIndex]) + '</b><span>' + status + (isSelected && !isCorrect ? ' · BẠN CHỌN' : '') + '</span></div><p>' + escapeHtml(reason) + '</p></div>';
     }).join('');
     const blank = selectedOriginalIndex === undefined || selectedOriginalIndex === null;
-    return `<section class="option-analysis"><h4>Giải thích từng phương án</h4>${blank ? '<p class="tiny muted">Bạn chưa chọn đáp án cho câu này.</p>' : ''}${rows}</section>`;
+    const notices = flags.length ? '<aside class="option-analysis-notice"><b>Rà soát chất lượng câu hỏi</b>' + flags.map(flag => '<p>' + escapeHtml(flag.message) + '</p>').join('') + '</aside>' : '';
+    const refs = [...new Set(String(q.sourceReference || '').split(';').map(value => value.trim()).filter(Boolean))];
+    const page = Number.isInteger(Number(q.sourcePage)) && Number(q.sourcePage) > 0 ? Number(q.sourcePage) : null;
+    const sourceText = refs.length ? refs.join(' · ') : (Array.isArray(q.sourceFiles) ? q.sourceFiles.join(' · ') : '');
+    const source = sourceText ? '<p class="option-analysis-source">Nguồn đối chiếu: ' + escapeHtml(sourceText) + (page && refs.length <= 1 ? ' · trang ' + page : (page ? ' · vị trí trang ' + page : '')) + '</p>' : '';
+    return '<section class="option-analysis"><h4>Giải thích từng phương án</h4>' + (blank ? '<p class="tiny muted">Bạn chưa chọn đáp án cho câu này.</p>' : '') + rows + notices + source + '</section>';
   }
 
   function installStyles() {
     if (typeof document === 'undefined' || document.getElementById('cnx-option-analysis-style')) return;
     const style = document.createElement('style');
     style.id = 'cnx-option-analysis-style';
-    style.textContent = `.option-analysis{margin:14px 0 4px;padding:14px;border:1px solid var(--line,#d7dce5);border-radius:12px;background:var(--card,#fff)}.option-analysis h4{margin:0 0 10px;font-size:15px}.option-analysis-row{padding:10px 12px;border-radius:9px;margin-top:8px;border:1px solid var(--line,#d7dce5)}.option-analysis-row.good{background:rgba(22,163,74,.07);border-color:rgba(22,163,74,.35)}.option-analysis-row.bad{background:rgba(220,38,38,.06);border-color:rgba(220,38,38,.3)}.option-analysis-row.neutral{background:rgba(120,130,150,.045)}.option-analysis-head{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}.option-analysis-head b{font-size:13px;line-height:1.5}.option-analysis-head span{font-size:10px;letter-spacing:.04em;font-weight:800;white-space:nowrap;opacity:.78}.option-analysis-row p{font-size:12px;line-height:1.6;margin:6px 0 0;color:var(--muted,#64748b)}@media(max-width:600px){.option-analysis-head{display:block}.option-analysis-head span{display:block;margin-top:3px}}`;
+    style.textContent = `.option-analysis{margin:14px 0 4px;padding:14px;border:1px solid var(--line,#d7dce5);border-radius:12px;background:var(--card,#fff)}.option-analysis h4{margin:0 0 10px;font-size:15px}.option-analysis-row{padding:10px 12px;border-radius:9px;margin-top:8px;border:1px solid var(--line,#d7dce5)}.option-analysis-row.good{background:rgba(22,163,74,.07);border-color:rgba(22,163,74,.35)}.option-analysis-row.bad{background:rgba(220,38,38,.06);border-color:rgba(220,38,38,.3)}.option-analysis-row.neutral{background:rgba(120,130,150,.045)}.option-analysis-head{display:flex;gap:10px;justify-content:space-between;align-items:flex-start}.option-analysis-head b{font-size:13px;line-height:1.5}.option-analysis-head span{font-size:10px;letter-spacing:.04em;font-weight:800;white-space:nowrap;opacity:.78}.option-analysis-row p{font-size:12px;line-height:1.6;margin:6px 0 0;color:var(--muted,#64748b)}.option-analysis-row.review{background:rgba(217,119,6,.07);border-color:rgba(217,119,6,.38)}.option-analysis-notice{margin-top:12px;padding:11px 12px;border:1px solid rgba(217,119,6,.42);border-radius:9px;background:rgba(217,119,6,.07);color:var(--text,#334155)}.option-analysis-notice b{font-size:12px}.option-analysis-notice p{font-size:12px;line-height:1.55;margin:6px 0 0}.option-analysis-source{font-size:11px;line-height:1.5;color:var(--muted,#64748b);margin:12px 2px 0}@media(max-width:600px){.option-analysis-head{display:block}.option-analysis-head span{display:block;margin-top:3px}}`;
     document.head.appendChild(style);
   }
 
