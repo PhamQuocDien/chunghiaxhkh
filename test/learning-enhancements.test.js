@@ -12,7 +12,7 @@ const { enhanceV4IndexHtml } = require('../lib/v4-html-enhancer');
 
 const projectRoot = path.resolve(__dirname, '..');
 const assetDir = path.join(projectRoot, 'assets');
-const bankParts = fs.readdirSync(assetDir).filter(name => /^v4\.zip\.b64\.\d{2}$/.test(name)).sort();
+const bankParts = fs.readdirSync(assetDir).filter(name => /^v4\.zip\.b64\.\d{2}(?:[ab]\d?)?$/.test(name)).sort();
 const bankZip = Buffer.from(bankParts.map(name => fs.readFileSync(path.join(assetDir, name), 'utf8').trim()).join(''), 'base64');
 const expectedZipHash = '653f8d969faa94cb1efa7ff6a27262606b68f1318b87349501718403781c39ed';
 function readZipEntry(buffer, wantedName) {
