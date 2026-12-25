@@ -278,6 +278,11 @@
     }
   };
 
+  window.CNXHKHCloudApi = Object.freeze({
+    request: api,
+    isAuthenticated: () => Boolean(token())
+  });
+
   async function boot() {
     if (!token()) { showAccount(null); return; }
     try {
