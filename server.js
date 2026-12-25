@@ -208,6 +208,7 @@ app.put('/api/progress', authenticate, asyncRoute(async (req, res) => {
 app.use(express.static(APP_DIR, { index: false, maxAge: '1h' }));
 app.get('/cloud-client.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'cloud-client.js')));
 app.get('/learning-enhancements.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-enhancements.js')));
+app.get('/learning-quality-layer.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-quality-layer.js')));
 app.get('/downloads/CNXHKH_UTE_Offline_V4.zip', (req, res) => {
   const names = fs.readdirSync(ASSET_DIR)
     .filter((name) => /^v4\.zip\.b64\.\d{2}(?:[ab]\d?)?$/.test(name))
