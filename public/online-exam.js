@@ -52,7 +52,10 @@ async function start(){
 async function resume(){
  const id=localStorage.getItem(EXAM_KEY);if(!id||!token())return;
  try{const d=await api('/api/exams/'+id);if(d.submitted){localStorage.removeItem(EXAM_KEY);showResult(d.result);return;}
- state.exam=d.exam;state.answers={...d.exam.answers};state.flagged=new Set(d.exam.flagged||[]);state.index=0;showExam();
+ state.exam=d.exam;state.answers={...d.exam.answers};state.flagged=new Set(d.exam.flagged||[]);
+ const draftRaw=localStorage.getItem('cnxkh-exam-draft-'+id);
+ if(draftRaw){try{const draft=JSON.parse(draftRaw);if(draft.answers&&typeof draft.answers==='object')state.answers={...state.answers,...draft.answers};if(Array.isArray(draft.flagged))state.flagged=new Set([...state.flagged,...draft.flagged]);}catch{localStorage.removeItem('cnxkh-exam-draft-'+id);}}
+ state.index=0;showExam();saveAnswers();
  }catch(e){if(e.status===404||e.status===401)localStorage.removeItem(EXAM_KEY);say('Không thể khôi phục bài thi: '+e.message);}
 }
 function seconds(s){return Math.floor(s/60)+' phút '+(s%60)+' giây';}
