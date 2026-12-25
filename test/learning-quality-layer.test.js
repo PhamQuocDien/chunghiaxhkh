@@ -119,3 +119,53 @@ test('chapter practice and exam sampling remain chapter-scoped after installing 
   assert.equal(exam.length, 40);
   assert.ok(exam.every(question => [4, 5, 6].includes(question.chapterId)));
 });
+
+test('option explanations display the question source reference and page', () => {
+  const copy = readyBank();
+  const question = copy.find(item => item.id === 'CH01-Q0001');
+  const html = base.renderOptionAnalysis(question, question.correctIndex, copy);
+  assert.match(html, /Nguồn đối chiếu:/);
+  assert.match(html, /Chương I, Bài 1/);
+  assert.match(html, /trang 8/);
+});
+
+test('potentially multiple-correct options are shown as review flags, not confidently marked wrong', () => {
+  const copy = readyBank();
+  const question = copy.find(item => item.id === 'CH06-Q0034');
+  const flags = quality.findQuestionQualityFlags(question);
+  assert.ok(flags.some(flag => flag.type === 'possible-multiple-correct' && flag.optionIndex === 1));
+  const html = base.renderOptionAnalysis(question, 1, copy);
+  assert.match(html, /CẦN RÀ SOÁT/);
+  assert.match(html, /Rà soát chất lượng câu hỏi/);
+  assert.match(html, /một trong ba nguồn gốc/);
+});
+
+test('alliance distractors explain the exact missing and extra member rather than generic mismatch', () => {
+  const copy = readyBank();
+  const question = copy.find(item => item.id === 'CH05-Q0010');
+  const explanation = quality.explainWrongOption(question, 0, copy);
+  assert.match(explanation, /thiếu/);
+  assert.match(explanation, /đưa thêm/);
+  assert.match(explanation, /giai cấp công nhân/);
+  assert.match(explanation, /giai cấp nông dân/);
+});
+
+test('the quality audit reports flagged multiple-correct risk with a question ID', () => {
+  const report = quality.auditBank(bank);
+  assert.ok(report.possibleMultipleCorrectCount >= 1);
+  assert.ok(report.possibleMultipleCorrect.some(item => item.id === 'CH06-Q0034'));
+});
+
+test('old generated context explanations are rebuilt while manual curated explanations are preserved', () => {
+  const copy = readyBank();
+  const generated = copy.find(item => item.id === 'CH01-Q0001');
+  generated.optionExplanationVersion = 'context-v1';
+  generated.optionExplanations = ['old generic', 'old generic', 'old generic', 'old generic'];
+  quality.ensureOptionExplanations(generated, copy);
+  assert.equal(generated.optionExplanationVersion, 'ute-grounded-v2');
+  assert.ok(generated.optionExplanations.every(value => !value.startsWith('old generic')));
+  const curated = copy.find(item => item.id === 'CH07-Q0008');
+  const original = [...curated.optionExplanations];
+  quality.ensureOptionExplanations(curated, copy);
+  assert.deepEqual(curated.optionExplanations, original);
+});
