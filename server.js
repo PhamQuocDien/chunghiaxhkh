@@ -230,6 +230,17 @@ app.post('/api/exams/start', authenticate, asyncRoute(async (req, res) => {
   return res.status(201).json({ session: toPublicSession(session) });
 }));
 
+app.get('/api/exams/history', authenticate, asyncRoute(async (req, res) => {
+  const records = await examAttempts.find({ userId: req.userId })
+    .sort({ submittedAt: -1 }).limit(100).toArray();
+  return res.json({ attempts: records.map(record => ({
+    sessionId: record.sessionId, examLevel: record.examLevel,
+    chapterIds: record.chapterIds, correct: record.correct, total: record.total,
+    score: record.score, submittedAt: record.submittedAt,
+    durationLabel: record.durationLabel, auto: record.auto
+  })) });
+}));
+
 app.get('/api/exams/:sessionId', authenticate, asyncRoute(async (req, res) => {
   const session = await examSessions.findOne({ _id: req.params.sessionId, userId: req.userId });
   if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên thi.' });
@@ -309,20 +320,8 @@ app.post('/api/exams/:sessionId/submit', authenticate, asyncRoute(async (req, re
   return res.json({ result });
 }));
 
-app.get('/api/exams/history', authenticate, asyncRoute(async (req, res) => {
-  const records = await examAttempts.find({ userId: req.userId })
-    .sort({ submittedAt: -1 }).limit(100).toArray();
-  return res.json({ attempts: records.map(record => ({
-    sessionId: record.sessionId, examLevel: record.examLevel,
-    chapterIds: record.chapterIds, correct: record.correct, total: record.total,
-    score: record.score, submittedAt: record.submittedAt,
-    durationLabel: record.durationLabel, auto: record.auto
-  })) });
-}));
-
-app.get('/api/admin/questions', authenticate, asyncRoute(async (req, res, next) => {
-  if (req.userId) return requireAdmin(req, res, async () => {
-    const chapter = req.query.chapter ? Number(req.query.chapter) : null;
+app.get('/api/admin/questions', authenticate, requireAdmin, asyncRoute(async (req, res) => {
+const chapter = req.query.chapter ? Number(req.query.chapter) : null;
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 40));
     const page = Math.max(1, Number(req.query.page) || 1);
     const query = String(req.query.q || '').trim().toLocaleLowerCase('vi');
@@ -350,25 +349,21 @@ app.get('/api/admin/questions', authenticate, asyncRoute(async (req, res, next) 
       suspiciousDistractorQuestions: report.suspiciousDistractorCount,
       correctOptionLengthBiasQuestions: report.correctOptionLengthBiasCount
     } });
-  });
-  return next();
 }));
 
-app.get('/api/admin/questions/:questionId/revisions', authenticate, asyncRoute(async (req, res) => {
-  await requireAdmin(req, res, async () => {
+app.get('/api/admin/questions/:questionId/revisions', authenticate, requireAdmin, asyncRoute(async (req, res) => {
     const rows = await questionRevisions.find({ questionId: req.params.questionId })
       .sort({ revision: -1 }).limit(100).toArray();
     res.json({ revisions: rows });
-  });
 }));
 
-app.patch('/api/admin/questions/:questionId', authenticate, asyncRoute(async (req, res) => {
-  await requireAdmin(req, res, async () => {
+app.patch('/api/admin/questions/:questionId', authenticate, requireAdmin, asyncRoute(async (req, res) => {
     const currentQuestion = questionById.get(req.params.questionId);
     if (!currentQuestion) return res.status(404).json({ error: 'Không tìm thấy câu hỏi.' });
     let data;
     try {
-      data = normalizeQuestionPatch(currentQuestion, req.body);
+      const { note, ...patchInput } = req.body || {};
+      data = normalizeQuestionPatch(currentQuestion, patchInput);
     } catch (error) {
       return res.status(400).json({ error: error.message });
     }
@@ -397,11 +392,9 @@ app.patch('/api/admin/questions/:questionId', authenticate, asyncRoute(async (re
     Object.assign(currentQuestion, data, { reviewStatus: 'admin-reviewed', questionReview: 'admin-reviewed' });
     questionQuality.ensureOptionExplanations(currentQuestion, questionBank);
     return res.json({ saved: true, question: currentQuestion, revision });
-  });
 }));
 
-app.post('/api/admin/questions/:questionId/revisions/:revision/restore', authenticate, asyncRoute(async (req, res) => {
-  await requireAdmin(req, res, async () => {
+app.post('/api/admin/questions/:questionId/revisions/:revision/restore', authenticate, requireAdmin, asyncRoute(async (req, res) => {
     const currentQuestion = questionById.get(req.params.questionId);
     if (!currentQuestion) return res.status(404).json({ error: 'Không tìm thấy câu hỏi.' });
     const previous = await questionRevisions.findOne({
@@ -423,7 +416,6 @@ app.post('/api/admin/questions/:questionId/revisions/:revision/restore', authent
     Object.assign(currentQuestion, data, { reviewStatus: 'admin-reviewed', questionReview: 'admin-reviewed' });
     questionQuality.ensureOptionExplanations(currentQuestion, questionBank);
     return res.json({ restored: true, question: currentQuestion, revision });
-  });
 }));
 
 app.get('/api/progress', authenticate, asyncRoute(async (req, res) => {
