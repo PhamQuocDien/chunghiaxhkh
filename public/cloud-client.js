@@ -2,6 +2,7 @@
   'use strict';
   const TOKEN_KEY = 'cnx-cloud-token';
   const PREFIX = 'cnxh-offline-';
+  const MERGE_RELOAD_KEY = 'cnxh-cloud-merge-reload-v1';
   let user = null, syncing = false, syncPending = false, suppressWrites = false, syncTimer = null, lastSyncAt = null;
 
   const style = document.createElement('style');
@@ -80,6 +81,29 @@
       bookmarks: [...new Set(snapshot.bookmarks || [])].sort(),
       questionStats: snapshot.questionStats || {}
     }));
+  }
+
+  function mergedSnapshotSignature(snapshot) {
+    const value = comparableSnapshot(snapshot);
+    let hash = 2166136261;
+    for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+    return value.length + ':' + (hash >>> 0).toString(36);
+  }
+
+  function reloadOnceAfterMerge(snapshot) {
+    const signature = mergedSnapshotSignature(snapshot);
+    try {
+      if (sessionStorage.getItem(MERGE_RELOAD_KEY) === signature) {
+        setStatus('Đã hợp nhất tiến độ. Hệ thống đã chặn tải lại lặp để giữ ổn định trang.');
+        return false;
+      }
+      sessionStorage.setItem(MERGE_RELOAD_KEY, signature);
+    } catch {
+      setStatus('Đã hợp nhất tiến độ. Không thể tự tải lại trang trong phiên này; dữ liệu vẫn được giữ.');
+      return false;
+    }
+    location.reload();
+    return true;
   }
 
   function mergeSnapshots(local, remote) {
@@ -198,9 +222,9 @@
         const merged = mergeSnapshots(local, remote.snapshot);
         if (comparableSnapshot(merged) !== comparableSnapshot(local)) {
           writeSnapshot(merged);
-          setStatus('Đã hợp nhất dữ liệu trên thiết bị và cloud. Đang tải lại tiến độ…');
-          location.reload();
-          return;
+          if (reloadOnceAfterMerge(merged)) return;
+        } else {
+          try { sessionStorage.removeItem(MERGE_RELOAD_KEY); } catch {}
         }
       }
       await syncNow();
@@ -292,7 +316,10 @@
         const local = snapshotLocal();
         const merged = mergeSnapshots(local, remote.snapshot);
         if (comparableSnapshot(merged) !== comparableSnapshot(local)) {
-          writeSnapshot(merged); location.reload(); return;
+          writeSnapshot(merged);
+          if (reloadOnceAfterMerge(merged)) return;
+        } else {
+          try { sessionStorage.removeItem(MERGE_RELOAD_KEY); } catch {}
         }
       }
       await syncNow();
