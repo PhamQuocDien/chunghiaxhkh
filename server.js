@@ -320,6 +320,27 @@ app.post('/api/exams/:sessionId/submit', authenticate, asyncRoute(async (req, re
   return res.json({ result });
 }));
 
+app.get('/api/admin/question-quality', authenticate, requireAdmin, asyncRoute(async (req, res) => {
+  const report = questionQuality.auditBank(questionBank);
+  const suspicious = new Map(report.suspiciousDistractors.map(item => [item.id, item.weakDistractors]));
+  const lengthBias = new Set(report.correctOptionLengthBiasIds);
+  const ambiguous = new Map(report.possibleMultipleCorrect.map(item => [item.id, item.message]));
+  const rows = questionBank.map(question => {
+    const reasons = [];
+    if (suspicious.has(question.id)) reasons.push({code:'weak-distractor-signal',label:'Có phương án nhiễu dễ loại'});
+    if (lengthBias.has(question.id)) reasons.push({code:'correct-answer-length',label:'Đáp án đúng dài nổi bật'});
+    if (!Number.isInteger(question.sourcePage) || question.sourcePage < 1) reasons.push({code:'missing-source-page',label:'Chưa có số trang nguồn'});
+    if (ambiguous.has(question.id)) reasons.push({code:'possible-multiple-correct',label:'Có nguy cơ nhiều phương án cùng đúng'});
+    if (!reasons.length) return null;
+    const reviewed=String(question.reviewStatus||'').startsWith('manual-curated')||question.reviewStatus==='admin-reviewed';
+    const priority=(ambiguous.has(question.id)?10:0)+(suspicious.has(question.id)?3:0)+(lengthBias.has(question.id)?2:0)+(!Number.isInteger(question.sourcePage)?1:0);
+    return {id:question.id,chapterId:question.chapterId,chapter:question.chapter,topic:question.topic,level:question.level,stem:question.stem,correctOption:question.options[question.correctIndex],sourceReference:question.sourceReference||null,sourcePage:question.sourcePage||null,reviewStatus:question.reviewStatus||'unreviewed',manuallyReviewed:reviewed,reasons,priority};
+  }).filter(Boolean);
+  const pending=rows.filter(row=>!row.manuallyReviewed).sort((a,b)=>b.priority-a.priority||a.chapterId-b.chapterId);
+  const limit=Math.max(1,Math.min(100,Number(req.query.limit)||50)),page=Math.max(1,Number(req.query.page)||1);
+  return res.json({summary:{total:questionBank.length,manuallyReviewed:questionBank.filter(q=>String(q.reviewStatus||'').startsWith('manual-curated')||q.reviewStatus==='admin-reviewed').length,pendingCandidates:pending.length,weakDistractorQuestions:report.suspiciousDistractorCount,correctOptionLengthBiasQuestions:report.correctOptionLengthBiasCount,missingSourcePageQuestions:questionBank.filter(q=>!Number.isInteger(q.sourcePage)||q.sourcePage<1).length,possibleMultipleCorrectQuestions:report.possibleMultipleCorrectCount},total:pending.length,page,limit,items:pending.slice((page-1)*limit,page*limit)});
+}));
+
 app.get('/api/admin/questions', authenticate, requireAdmin, asyncRoute(async (req, res) => {
 const chapter = req.query.chapter ? Number(req.query.chapter) : null;
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 40));
@@ -456,6 +477,8 @@ app.get('/cloud-client.js', (req, res) => {
 });
 app.get('/learning-enhancements.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-enhancements.js')));
 app.get('/learning-quality-layer.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-quality-layer.js')));
+app.get('/ute-question-review-round1.js', (req, res) => { res.set('Cache-Control','no-store, max-age=0'); res.sendFile(path.join(ROOT,'public','ute-question-review-round1.js')); });
+app.get('/learning-insights.js', (req, res) => { res.set('Cache-Control','no-store, max-age=0'); res.sendFile(path.join(ROOT,'public','learning-insights.js')); });
 app.get('/chapter5-question-refinement.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'chapter5-question-refinement.js')));
 app.get('/downloads/CNXHKH_UTE_Offline_V4.zip', (req, res) => {
   const names = fs.readdirSync(ASSET_DIR)
