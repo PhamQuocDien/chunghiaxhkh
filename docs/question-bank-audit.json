@@ -25,10 +25,48 @@
     "metaPhrases": 0
   },
   "qualitySignals": {
-    "suspiciousDistractorQuestions": 116,
-    "correctOptionLengthBiasQuestions": 303
+    "suspiciousDistractorQuestions": 121,
+    "correctOptionLengthBiasQuestions": 318
   },
-  "manuallyCuratedQuestionCount": 33,
+  "manuallyCuratedQuestionCount": 49,
   "sourcePageReferencesMissing": 118,
-  "scopeNote": "Heuristic flags identify candidates for human review; they do not by themselves prove an item is wrong."
+  "scopeNote": "Signal counts are calculated from the immutable original V4 bank before runtime overrides; heuristic flags are candidates for human review, not proof an item is incorrect.",
+  "chapterBreakdown": {
+    "1": {
+      "total": 156,
+      "suspiciousDistractors": 12,
+      "correctOptionLengthBias": 52
+    },
+    "2": {
+      "total": 135,
+      "suspiciousDistractors": 15,
+      "correctOptionLengthBias": 32
+    },
+    "3": {
+      "total": 156,
+      "suspiciousDistractors": 20,
+      "correctOptionLengthBias": 53
+    },
+    "4": {
+      "total": 144,
+      "suspiciousDistractors": 18,
+      "correctOptionLengthBias": 37
+    },
+    "5": {
+      "total": 126,
+      "suspiciousDistractors": 36,
+      "correctOptionLengthBias": 62
+    },
+    "6": {
+      "total": 156,
+      "suspiciousDistractors": 7,
+      "correctOptionLengthBias": 45
+    },
+    "7": {
+      "total": 127,
+      "suspiciousDistractors": 13,
+      "correctOptionLengthBias": 37
+    }
+  },
+  "chapterFiveSecondRoundCuratedCount": 16
 }
