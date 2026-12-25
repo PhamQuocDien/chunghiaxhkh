@@ -25,7 +25,7 @@ if (!MONGODB_URI) throw new Error('MONGODB_URI is required.');
 
 function restoreOriginalV4() {
   const names = fs.readdirSync(ASSET_DIR)
-    .filter((name) => /^v4\\.zip\\.b64\\.\\d{2}$/.test(name))
+    .filter((name) => name.startsWith('v4.zip.b64.') && name.length === 13 && [...name.slice(-2)].every((c) => c >= '0' && c <= '9'))
     .sort();
   if (!names.length) throw new Error('Original V4 archive parts are missing.');
   const encoded = names.map((name) => fs.readFileSync(path.join(ASSET_DIR, name), 'utf8').trim()).join('');
@@ -42,7 +42,7 @@ function restoreOriginalV4() {
   const entries = zip.getEntries();
   for (const entry of entries) {
     if (entry.isDirectory) continue;
-    const normalized = entry.entryName.replace(/\\\\/g, '/');
+    const normalized = entry.entryName;
     if (!normalized.startsWith(expectedPrefix) || normalized.split('/').includes('..')) {
       throw new Error(`Unexpected path in original V4 archive: ${entry.entryName}`);
     }
@@ -202,7 +202,7 @@ app.put('/api/progress', authenticate, asyncRoute(async (req, res) => {
 app.use(express.static(APP_DIR, { index: false, maxAge: '1h' }));
 app.get('/cloud-client.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'cloud-client.js')));
 app.get('/downloads/CNXHKH_UTE_Offline_V4.zip', (req, res) => {
-  const names = fs.readdirSync(ASSET_DIR).filter((name) => /^v4\\.zip\\.b64\\.\\d{2}$/.test(name)).sort();
+    .filter((name) => name.startsWith('v4.zip.b64.') && name.length === 13 && [...name.slice(-2)].every((c) => c >= '0' && c <= '9'))
   const archive = Buffer.from(names.map((name) => fs.readFileSync(path.join(ASSET_DIR, name), 'utf8').trim()).join(''), 'base64');
   res.type('application/zip').attachment('CNXHKH_UTE_Offline_V4.zip').send(archive);
 });
