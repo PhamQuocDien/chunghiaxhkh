@@ -43,7 +43,6 @@
         <div id="cnxCloudOffline">Tiến độ được lưu trên thiết bị này và đồng bộ lên tài khoản khi có mạng.</div>
         <div class="account-row"><button class="secondary" id="cnxSyncNow">Đồng bộ ngay</button><button class="danger" id="cnxLogout">Đăng xuất</button></div>
       </div>
-      <div class="account-row"><a class="secondary" href="/thi-thu-online">Thi thử trực tuyến</a><a class="secondary" id="cnxAdminLink" href="/admin" hidden>Quản trị</a></div>
       <div id="cnxCloudStatus" role="status">Chưa đăng nhập · Đang dùng chế độ offline.</div>
       <div class="small">Bộ V4 gốc được giữ nguyên; dữ liệu học offline không bị xóa khi đăng xuất.</div>
     </section>
@@ -157,8 +156,6 @@
     $('#cnxCloudAccount').hidden = !user;
     $('#cnxCloudName').textContent = user ? `${user.displayName} · @${user.username}` : '';
     $('#cnxCloudToggle').textContent = user ? '☁ Đã kết nối' : '☁ Tài khoản & đồng bộ';
-    const adminLink = $('#cnxAdminLink');
-    if (adminLink) adminLink.hidden = !user || user.role !== 'admin';
   }
 
   async function syncNow() {
@@ -201,8 +198,7 @@
         const merged = mergeSnapshots(local, remote.snapshot);
         if (comparableSnapshot(merged) !== comparableSnapshot(local)) {
           writeSnapshot(merged);
-          await api('/api/progress', { method: 'PUT', body: JSON.stringify({ snapshot: merged }) });
-          setStatus('Đã hợp nhất và lưu dữ liệu trên thiết bị lẫn cloud. Đang tải lại tiến độ…');
+          setStatus('Đã hợp nhất dữ liệu trên thiết bị và cloud. Đang tải lại tiến độ…');
           location.reload();
           return;
         }
@@ -291,9 +287,7 @@
         const local = snapshotLocal();
         const merged = mergeSnapshots(local, remote.snapshot);
         if (comparableSnapshot(merged) !== comparableSnapshot(local)) {
-          writeSnapshot(merged);
-          await api('/api/progress', { method: 'PUT', body: JSON.stringify({ snapshot: merged }) });
-          location.reload(); return;
+          writeSnapshot(merged); location.reload(); return;
         }
       }
       await syncNow();

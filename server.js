@@ -12,7 +12,6 @@ const AdmZip = require('adm-zip');
 const { MongoClient, ObjectId } = require('mongodb');
 const { validateRegistration, normalizeIdentity } = require('./lib/auth-validation');
 const { enhanceV4IndexHtml } = require('./lib/v4-html-enhancer');
-const { attachPlatformRoutes } = require('./lib/platform-routes');
 
 const PORT = Number(process.env.PORT || 10000);
 const DB_NAME = process.env.MONGODB_DB || 'cnxhkh_ute_v4';
@@ -85,7 +84,6 @@ function safeUser(user) {
     username: user.username,
     email: user.email,
     displayName: user.displayName,
-    role: user.role || 'student',
     createdAt: user.createdAt
   };
 }
@@ -137,7 +135,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   const passwordData = await hashPassword(password);
   try {
     const result = await users.insertOne({
-      displayName, username, email, role: 'student', ...passwordData,
+      displayName, username, email, ...passwordData,
       createdAt: new Date(), updatedAt: new Date()
     });
     const user = await users.findOne({ _id: result.insertedId });
@@ -210,9 +208,6 @@ app.put('/api/progress', authenticate, asyncRoute(async (req, res) => {
 app.use(express.static(APP_DIR, { index: false, maxAge: '1h' }));
 app.get('/cloud-client.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'cloud-client.js')));
 app.get('/learning-enhancements.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-enhancements.js')));
-app.use('/portal-assets', express.static(path.join(ROOT, 'public'), { maxAge: '1h' }));
-app.get('/admin', (req, res) => res.sendFile(path.join(ROOT, 'public', 'admin.html')));
-app.get('/thi-thu-online', (req, res) => res.sendFile(path.join(ROOT, 'public', 'online-exam.html')));
 app.get('/downloads/CNXHKH_UTE_Offline_V4.zip', (req, res) => {
   const names = fs.readdirSync(ASSET_DIR)
     .filter((name) => /^v4\.zip\.b64\.\d{2}(?:[ab]\d?)?$/.test(name))
@@ -230,6 +225,12 @@ app.get('/', (req, res) => {
   }
 });
 
+app.use((error, req, res, next) => {
+  console.error(error);
+  if (res.headersSent) return next(error);
+  res.status(500).json({ error: 'Máy chủ gặp lỗi. Vui lòng thử lại.' });
+});
+
 async function start() {
   await client.connect();
   const db = client.db(DB_NAME);
@@ -238,18 +239,8 @@ async function start() {
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true }),
     users.createIndex({ username: 1 }, { unique: true }),
-    learning.createIndex({ userId: 1 }, { unique: true }),
-    users.createIndex({ role: 1 }, { unique: true, partialFilterExpression: { role: 'admin' } })
+    learning.createIndex({ userId: 1 }, { unique: true })
   ]);
-  const platform = attachPlatformRoutes({ app, users, db, authenticate, appDir: APP_DIR, ObjectId });
-  await platform.createIndexes();
-  const seed = await platform.seedQuestionBank();
-  console.log(`Question bank ready: ${seed.count} records${seed.seeded ? ' (seeded from verified V4 archive)' : ' (existing database retained)'}.`);
-  app.use((error, req, res, next) => {
-    console.error(error);
-    if (res.headersSent) return next(error);
-    res.status(500).json({ error: 'Máy chủ gặp lỗi. Vui lòng thử lại.' });
-  });
   dbReady = true;
   app.listen(PORT, '0.0.0.0', () => console.log(`CNXHKH UTE V4 listening on ${PORT}`));
 }
