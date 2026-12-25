@@ -64,6 +64,24 @@
     questionStats: getLocal('questionStats', {}), clientUpdatedAt: new Date().toISOString()
   });
 
+  function stableValue(value) {
+    if (Array.isArray(value)) return value.map(stableValue);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
+    }
+    return value;
+  }
+
+  function comparableSnapshot(snapshot) {
+    return JSON.stringify(stableValue({
+      progress: snapshot.progress || {},
+      attempts: snapshot.attempts || [],
+      wrongIds: [...new Set(snapshot.wrongIds || [])].sort(),
+      bookmarks: [...new Set(snapshot.bookmarks || [])].sort(),
+      questionStats: snapshot.questionStats || {}
+    }));
+  }
+
   function mergeSnapshots(local, remote) {
     const merged = {
       version: 4,
@@ -144,7 +162,7 @@
       if (remote.snapshot) {
         const local = snapshotLocal();
         const merged = mergeSnapshots(local, remote.snapshot);
-        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+        if (comparableSnapshot(merged) !== comparableSnapshot(local)) {
           writeSnapshot(merged);
           setStatus('Đã hợp nhất dữ liệu trên thiết bị và cloud. Đang tải lại tiến độ…');
           location.reload();
