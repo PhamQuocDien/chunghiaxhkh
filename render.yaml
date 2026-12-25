@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: cnxhkh-ute-v4
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: MONGODB_DB
+        value: cnxhkh_ute_v4
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
