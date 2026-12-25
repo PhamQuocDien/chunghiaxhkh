@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check public/cloud-client.js && node --check public/learning-enhancements.js && node --check public/learning-quality-layer.js && node --check lib/auth-validation.js && node --check lib/v4-html-enhancer.js && node --check test/auth-validation.test.js && node --check test/learning-enhancements.test.js && node --check test/learning-quality-layer.test.js && node --check public/chapter5-question-refinement.js && node --check test/chapter5-question-refinement.test.js && node --check lib/bank-loader.js && node --check lib/exam-service.js && node --check lib/admin-bank.js && node --check test/exam-service.test.js && node --check test/admin-bank.test.js",
+    "check": "node --check server.js && node --check public/cloud-client.js && node --check public/learning-enhancements.js && node --check public/learning-quality-layer.js && node --check public/ute-question-review-round1.js && node --check public/learning-insights.js && node --check lib/auth-validation.js && node --check lib/v4-html-enhancer.js && node --check test/auth-validation.test.js && node --check test/learning-enhancements.test.js && node --check test/learning-quality-layer.test.js && node --check test/question-review-round1.test.js && node --check test/learning-insights.test.js && node --check public/chapter5-question-refinement.js && node --check test/chapter5-question-refinement.test.js && node --check lib/bank-loader.js && node --check lib/exam-service.js && node --check lib/admin-bank.js && node --check test/exam-service.test.js && node --check test/admin-bank.test.js",
     "test": "node --test"
   },
   "engines": {

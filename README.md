@@ -15,6 +15,9 @@ Dự án triển khai độc lập bộ luyện tập **CNXHKH UTE Offline V4**.
 - Đăng ký và đăng nhập bằng email hoặc tên đăng nhập.
 - Lưu tài khoản và đồng bộ tiến độ học qua MongoDB Atlas.
 - Đồng bộ lịch sử làm bài, câu sai, câu đánh dấu, thống kê câu hỏi và tiến độ.
+- Phân tích kết quả theo chủ đề, chương và Level; gợi ý ôn trọng tâm theo câu sai/chưa vững.
+- Khôi phục lượt luyện tập dở trên thiết bị; bài thi trực tuyến dùng phiên máy chủ.
+- Các vòng hiệu đính thủ công được theo dõi riêng; câu mơ hồ hoặc thiếu trang nguồn được đưa vào hàng đợi xác minh.
 - Không đăng nhập vẫn sử dụng đầy đủ chế độ offline; dữ liệu trên thiết bị không bị xóa khi đăng xuất.
 - Mật khẩu được băm PBKDF2-SHA512 với salt riêng; phiên đăng nhập JWT có thời hạn 14 ngày.
 

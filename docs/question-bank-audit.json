@@ -28,9 +28,9 @@
     "suspiciousDistractorQuestions": 121,
     "correctOptionLengthBiasQuestions": 318
   },
-  "manuallyCuratedQuestionCount": 49,
+  "manuallyCuratedQuestionCount": 59,
   "sourcePageReferencesMissing": 118,
-  "scopeNote": "Signal counts are calculated from the immutable original V4 bank before runtime overrides; heuristic flags are candidates for human review, not proof an item is incorrect.",
+  "scopeNote": "Signal counts describe the immutable original V4 bank before runtime overlays; heuristic flags are review candidates, not proof an item is incorrect. Manual curation counts refer to specific reviewed overlays.",
   "chapterBreakdown": {
     "1": {
       "total": 156,
@@ -68,5 +68,9 @@
       "correctOptionLengthBias": 37
     }
   },
-  "chapterFiveSecondRoundCuratedCount": 16
+  "chapterFiveSecondRoundCuratedCount": 16,
+  "roundOneCourseWideCuratedCount": 10,
+  "reviewQueueNotes": [
+    "CH06-Q0109: source page and explanation require instructor-level confirmation; no answer or explanation content was changed."
+  ]
 }
