@@ -2,7 +2,7 @@
   'use strict';
   const TOKEN_KEY = 'cnx-cloud-token';
   const PREFIX = 'cnxh-offline-';
-  let user = null, syncing = false, suppressWrites = false, syncTimer = null, lastSyncAt = null;
+  let user = null, syncing = false, syncPending = false, suppressWrites = false, syncTimer = null, lastSyncAt = null;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -11,7 +11,7 @@
     #cnxCloudPanel{position:absolute;right:0;bottom:58px;width:min(370px,calc(100vw - 28px));max-height:78vh;overflow:auto;background:#fff;border:1px solid #dfe6f0;border-radius:18px;box-shadow:0 18px 55px rgba(12,31,61,.2);padding:18px;display:none}
     #cnxCloudPanel.open{display:block}#cnxCloudPanel h3{margin:0 0 5px;font-size:18px;color:#132b4f}#cnxCloudPanel p{margin:5px 0 12px;color:#64748b;font-size:13px}
     #cnxCloudPanel label{display:block;margin:11px 0 5px;font-weight:650;font-size:12px;color:#46546b}#cnxCloudPanel input{width:100%;box-sizing:border-box;border:1px solid #d7dfeb;border-radius:9px;padding:10px 11px;font:14px inherit;outline:none}#cnxCloudPanel input:focus{border-color:#2455a6;box-shadow:0 0 0 3px #2455a61a}
-    #cnxCloudPanel button{cursor:pointer;border:0;border-radius:9px;padding:10px 12px;font-weight:700;font-size:13px}#cnxCloudPanel .primary{background:#2455a6;color:white;width:100%;margin-top:14px}#cnxCloudPanel .secondary{background:#eef3fa;color:#1d3559}#cnxCloudPanel .danger{background:#fff0f0;color:#a62f3e}#cnxCloudPanel .tabs{display:flex;gap:7px;margin:13px 0}#cnxCloudPanel .tabs button{flex:1}#cnxCloudPanel .tabs button.active{background:#e8efff;color:#204b93}
+    #cnxCloudPanel button{cursor:pointer;border:0;border-radius:9px;padding:10px 12px;font-weight:700;font-size:13px}#cnxCloudPanel button:disabled{opacity:.62;cursor:wait}#cnxCloudPanel .primary{background:#2455a6;color:white;width:100%;margin-top:14px}#cnxCloudPanel .secondary{background:#eef3fa;color:#1d3559}#cnxCloudPanel .danger{background:#fff0f0;color:#a62f3e}#cnxCloudPanel .tabs{display:flex;gap:7px;margin:13px 0}#cnxCloudPanel .tabs button{flex:1}#cnxCloudPanel .tabs button.active{background:#e8efff;color:#204b93}
     #cnxCloudStatus{font-size:12px;color:#66758a;margin-top:12px;min-height:18px}#cnxCloudPanel .account-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:15px}#cnxCloudPanel .account-name{font-weight:750;color:#132b4f}#cnxCloudPanel .small{font-size:11px;color:#77849a}#cnxCloudOffline{border-radius:9px;background:#f3f6fb;padding:9px 10px;margin-top:12px;font-size:12px;color:#61708a}
     @media(max-width:560px){#cnxCloudDock{right:12px;bottom:12px}#cnxCloudToggle{padding:11px 14px}}
   `;
@@ -127,10 +127,27 @@
   async function api(url, options = {}) {
     const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
     if (token()) headers.Authorization = `Bearer ${token()}`;
-    const response = await fetch(url, { ...options, headers });
+    let response;
+    try {
+      response = await fetch(url, { ...options, headers });
+    } catch {
+      throw new Error('Không kết nối được máy chủ. Kiểm tra Internet rồi thử lại.');
+    }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Yêu cầu thất bại (${response.status}).`);
+    if (!response.ok) {
+      const error = new Error(data.error || `Yêu cầu thất bại (${response.status}).`);
+      error.status = response.status;
+      throw error;
+    }
     return data;
+  }
+
+  function setSubmitBusy(form, busy, busyText) {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+    if (!button.dataset.originalText) button.dataset.originalText = button.textContent;
+    button.disabled = busy;
+    button.textContent = busy ? busyText : button.dataset.originalText;
   }
 
   function showAccount(account) {
@@ -142,18 +159,35 @@
   }
 
   async function syncNow() {
-    if (!token() || syncing) return;
-    syncing = true; setStatus('Đang đồng bộ tiến độ…');
+    if (!token()) return;
+    if (syncing) { syncPending = true; return; }
+    syncing = true;
+    setStatus('Đang đồng bộ tiến độ…');
     try {
-      const saved = await api('/api/progress', { method: 'PUT', body: JSON.stringify({ snapshot: snapshotLocal() }) });
-      lastSyncAt = saved.updatedAt || new Date().toISOString();
-      setStatus(`Đã đồng bộ lúc ${new Date(lastSyncAt).toLocaleTimeString('vi-VN')}.`);
+      do {
+        syncPending = false;
+        const snapshot = snapshotLocal();
+        const saved = await api('/api/progress', { method: 'PUT', body: JSON.stringify({ snapshot }) });
+        lastSyncAt = saved.updatedAt || new Date().toISOString();
+      } while (syncPending && token());
+      setStatus(`Đã đồng bộ lúc ${new Date(lastSyncAt || Date.now()).toLocaleTimeString('vi-VN')}.`);
     } catch (error) {
-      setStatus(`Chưa đồng bộ được: ${error.message}. Dữ liệu vẫn lưu offline.`);
-    } finally { syncing = false; }
+      syncPending = false;
+      setStatus(`Chưa đồng bộ được: ${error.message}. Dữ liệu trên thiết bị vẫn được giữ.`);
+    } finally {
+      syncing = false;
+      if (syncPending && token()) {
+        syncPending = false;
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(syncNow, 250);
+      }
+    }
   }
 
   async function loginSuccess(data) {
+    if (!data || typeof data.token !== 'string' || !data.user || !data.user.id) {
+      throw new Error('Máy chủ trả về dữ liệu tài khoản không hợp lệ. Vui lòng thử lại.');
+    }
     localStorage.setItem(TOKEN_KEY, data.token);
     showAccount(data.user);
     setStatus('Đã đăng nhập. Đang kiểm tra tiến độ trên cloud…');
@@ -170,7 +204,7 @@
         }
       }
       await syncNow();
-    } catch (error) { setStatus(`Đã đăng nhập nhưng chưa tải được dữ liệu cloud: ${error.message}`); }
+    } catch (error) { setStatus(`Đã đăng nhập thành công, nhưng đồng bộ cloud đang gặp lỗi: ${error.message}. Dữ liệu trên thiết bị vẫn an toàn.`); }
   }
 
   function showTab(tab) {
@@ -183,17 +217,51 @@
   $('#cnxCloudToggle').addEventListener('click', () => $('#cnxCloudPanel').classList.toggle('open'));
   dock.querySelectorAll('[data-tab]').forEach((button) => button.addEventListener('click', () => showTab(button.dataset.tab)));
   $('#cnxCloudLogin').addEventListener('submit', async (event) => {
-    event.preventDefault(); const form = new FormData(event.currentTarget); setStatus('Đang đăng nhập…');
-    try { await loginSuccess(await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ identity: form.get('identity'), password: form.get('password') }) })); }
-    catch (error) { setStatus(error.message); }
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    if (formElement.dataset.busy === 'true') return;
+    formElement.dataset.busy = 'true';
+    setSubmitBusy(formElement, true, 'Đang đăng nhập…');
+    const form = new FormData(formElement);
+    setStatus('Đang xác thực tài khoản…');
+    try {
+      await loginSuccess(await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identity: form.get('identity'), password: form.get('password') })
+      }));
+      formElement.reset();
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      formElement.dataset.busy = 'false';
+      setSubmitBusy(formElement, false);
+    }
   });
   $('#cnxCloudRegister').addEventListener('submit', async (event) => {
-    event.preventDefault(); const form = new FormData(event.currentTarget); setStatus('Đang tạo tài khoản…');
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    if (formElement.dataset.busy === 'true') return;
+    formElement.dataset.busy = 'true';
+    setSubmitBusy(formElement, true, 'Đang tạo tài khoản…');
+    const form = new FormData(formElement);
+    setStatus('Đang kiểm tra thông tin và tạo tài khoản…');
     try {
-      await loginSuccess(await api('/api/auth/register', { method: 'POST', body: JSON.stringify({
-        displayName: form.get('displayName'), username: form.get('username'), email: form.get('email'), password: form.get('password')
-      }) }));
-    } catch (error) { setStatus(error.message); }
+      await loginSuccess(await api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          displayName: form.get('displayName'),
+          username: form.get('username'),
+          email: form.get('email'),
+          password: form.get('password')
+        })
+      }));
+      formElement.reset();
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      formElement.dataset.busy = 'false';
+      setSubmitBusy(formElement, false);
+    }
   });
   $('#cnxSyncNow').addEventListener('click', syncNow);
   $('#cnxLogout').addEventListener('click', () => {
@@ -205,7 +273,8 @@
   Storage.prototype.setItem = function (key, value) {
     originalSetItem.call(this, key, value);
     if (this === localStorage && String(key).startsWith(PREFIX) && !suppressWrites && token()) {
-      clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1800);
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncNow, 1200);
     }
   };
 
@@ -223,8 +292,9 @@
       }
       await syncNow();
     } catch (error) {
-      if (/hết hạn|không hợp lệ|đăng nhập/i.test(error.message)) {
-        localStorage.removeItem(TOKEN_KEY); showAccount(null);
+      if (error.status === 401 || error.status === 404) {
+        localStorage.removeItem(TOKEN_KEY);
+        showAccount(null);
       }
       setStatus(`${error.message} Tiến độ trên thiết bị vẫn an toàn.`);
     }
