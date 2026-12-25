@@ -39,7 +39,7 @@ test('all chapter V curated distractors are in the same conceptual family or con
   const { enhanceV4IndexHtml } = require('../lib/v4-html-enhancer');
   const html = [
     '<script src="questions.js"></script>',
-    "function startChapter(ch){state.chapter=ch;startPractice(BANK.filter(q=>q.chapterId===ch).slice(0,60),'practice')}\\nfunction openChapterSetup(){}",
+    "function startChapter(ch){state.chapter=ch;startPractice(BANK.filter(q=>q.chapterId===ch).slice(0,60),'practice')}\nfunction openChapterSetup(){}",
     '<option>143</option>',
     '60 câu đầu là bộ luyện tập trọng tâm, được sắp theo trình tự kiến thức. Chọn ',
     "$('#startRandom')?.addEventListener('click',()=>{const count=Number($('#randomCount').value),band=$('#randomBand').value,chs=[...document.querySelectorAll('.randomCh:checked')].map(x=>Number(x.value));let qs=BANK.filter(q=>(!chs.length||chs.includes(q.chapterId)));if(band!=='all'){const b=BAND[Number(band)];qs=qs.filter(q=>q.level>=b[0]&&q.level<=b[1])}startPractice(shuffle(qs).slice(0,count))});",
