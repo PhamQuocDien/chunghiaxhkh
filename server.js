@@ -450,7 +450,10 @@ app.put('/api/progress', authenticate, asyncRoute(async (req, res) => {
 }));
 
 app.use(express.static(APP_DIR, { index: false, maxAge: '1h' }));
-app.get('/cloud-client.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'cloud-client.js')));
+app.get('/cloud-client.js', (req, res) => {
+  res.set('Cache-Control', 'no-store, max-age=0');
+  res.sendFile(path.join(ROOT, 'public', 'cloud-client.js'));
+});
 app.get('/learning-enhancements.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-enhancements.js')));
 app.get('/learning-quality-layer.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-quality-layer.js')));
 app.get('/chapter5-question-refinement.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'chapter5-question-refinement.js')));
@@ -462,6 +465,7 @@ app.get('/downloads/CNXHKH_UTE_Offline_V4.zip', (req, res) => {
   res.type('application/zip').attachment('CNXHKH_UTE_Offline_V4.zip').send(archive);
 });
 app.get('/', (req, res) => {
+  res.set('Cache-Control', 'no-store, max-age=0');
   const original = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8');
   try {
     return res.type('html').send(enhanceV4IndexHtml(original));
