@@ -17,7 +17,7 @@ test('statistics view exposes weak topics, chapters and exact Level review actio
 });
 test('practice sessions autosave IDs and restore question position, options and answers',()=>{
  assert.match(enhanced,/function savePracticeDraft\(\)/);assert.match(enhanced,/function loadPracticeDraft\(\)/);
- assert.match(enhanced,/questionIds:state\.questions\.map/);assert.match(enhanced,/state\.answers=d\.answers/);assert.match(enhanced,/id="resumePractice"/);
+ assert.match(enhanced,/questionIds:state\.questions\.map/);assert.match(enhanced,/state\.answers=d\.answers/);assert.match(enhanced,/resume\.id='resumePractice'/);
 });
 test('exam startup waits for asynchronous server recovery before rendering or restarting timer',()=>{
  assert.match(enhanced,/async function boot\(\)/);assert.match(enhanced,/resumed=await loadExamDraft\(\)/);
