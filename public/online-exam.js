@@ -61,6 +61,12 @@ function bars(box,items,label){
  const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('i');fill.style.width=x.accuracy+'%';bar.append(fill);
  const p=document.createElement('b');p.textContent=x.accuracy+'%';row.append(n,bar,p);box.append(row);});
 }
+async function loadHistory(){
+ if(!token()){ $('#examHistory').textContent='Đăng nhập để lưu và xem lịch sử thi.';return; }
+ try{const data=await api('/api/exams/history');const box=$('#examHistory');box.replaceChildren();if(!data.items.length){box.textContent='Chưa có bài thi trực tuyến nào.';return;}
+ data.items.forEach(item=>{const row=document.createElement('div');row.className='review';const title=document.createElement('strong');title.textContent='Level '+item.examLevel+'/10 · '+Number(item.score).toFixed(2)+'/10';const meta=document.createElement('p');meta.className='muted';meta.textContent='Đúng '+item.correctCount+'/40 · '+item.accuracy+'% · '+new Date(item.submittedAt).toLocaleString('vi-VN');const button=document.createElement('button');button.className='btn light';button.textContent='Xem kết quả';button.addEventListener('click',async()=>{try{const result=await api('/api/exams/'+item.id);if(result.submitted)showResult(result.result);}catch(e){say(e.message);}});row.append(title,meta,button);box.append(row);});
+ }catch(e){$('#examHistory').textContent=e.message;}
+}
 function showResult(result){
  state.submitted=true;clearInterval(state.timer);localStorage.removeItem(EXAM_KEY);if(state.exam)localStorage.removeItem('cnxkh-exam-draft-'+state.exam.id);
  $('#exam').classList.add('hidden');$('#config').classList.add('hidden');const root=$('#result');root.classList.remove('hidden');root.replaceChildren();
@@ -71,7 +77,7 @@ function showResult(result){
  [['Đúng',result.correctCount],['Sai',result.incorrectCount],['Bỏ trống',result.unansweredCount],['Chính xác',result.accuracy+'%']].forEach(pair=>{const m=document.createElement('div');m.className='metric';const s=document.createElement('span');s.textContent=pair[0];const v=document.createElement('strong');v.textContent=pair[1];m.append(s,v);metrics.append(m);});
  summary.append(title,desc,score,metrics);root.append(summary);
  const analysis=document.createElement('div');analysis.className='grid2';
- const byChapter=document.createElement('section');byChapter.className='panel';const ch=document.createElement('h2');ch.textContent='Kết quả theo chương';const chBars=document.createElement('div');byChapter.append(ch,chBars);bars(chBars,result.analysis.chapters,'Chương '+(0));
+ const byChapter=document.createElement('section');byChapter.className='panel';const ch=document.createElement('h2');ch.textContent='Kết quả theo chương';const chBars=document.createElement('div');byChapter.append(ch,chBars);bars(chBars,result.analysis.chapters,x=>'Chương '+x.chapterId);
  const chRows=result.analysis.chapters.map(x=>({accuracy:x.accuracy,label:'Chương '+x.chapterId}));chBars.replaceChildren();
  chRows.forEach(x=>{const row=document.createElement('div');row.className='barrow';const l=document.createElement('span');l.textContent=x.label;const b=document.createElement('div');b.className='bar';const f=document.createElement('i');f.style.width=x.accuracy+'%';b.append(f);const p=document.createElement('b');p.textContent=x.accuracy+'%';row.append(l,b,p);chBars.append(row);});
  const byBand=document.createElement('section');byBand.className='panel';const bh=document.createElement('h2');bh.textContent='Phân tích năng lực theo nhóm Level';const bBars=document.createElement('div');byBand.append(bh,bBars);bars(bBars,result.analysis.bands,x=>x.name);analysis.append(byChapter,byBand);root.append(analysis);
@@ -83,7 +89,7 @@ function showResult(result){
  const stem=document.createElement('h3');stem.textContent=q.stem;const your=document.createElement('p');your.className='muted';your.textContent='Bạn chọn: '+(q.selectedOptionIndex===null?'Bỏ trống':String.fromCharCode(65+q.selectedOptionIndex)+' · '+q.options[q.selectedOptionIndex]);
  const correct=document.createElement('p');correct.className='correct';correct.textContent='Đáp án đúng: '+String.fromCharCode(65+q.correctOptionIndex)+' · '+q.options[q.correctOptionIndex];
  const why=document.createElement('p');why.style.cssText='font-size:11px;line-height:1.6;color:#52677c';why.textContent=q.explanation;card.append(tag,stem,your,correct,why);detail.append(card);});root.append(detail);
- const again=document.createElement('button');again.className='btn';again.textContent='Tạo đề mới';again.addEventListener('click',()=>{root.classList.add('hidden');$('#config').classList.remove('hidden');});root.append(again);window.scrollTo({top:0,behavior:'smooth'});
+ const again=document.createElement('button');again.className='btn';again.textContent='Tạo đề mới';again.addEventListener('click',()=>{root.classList.add('hidden');$('#config').classList.remove('hidden');});root.append(again);loadHistory();window.scrollTo({top:0,behavior:'smooth'});
 }
 async function submit(auto){
  if(!state.exam||state.submitted)return;if(!auto&&!confirm('Bạn chắc chắn muốn nộp bài? Câu chưa trả lời sẽ được tính là bỏ trống.'))return;
@@ -95,5 +101,5 @@ $('#prevBtn').addEventListener('click',()=>{state.index=Math.max(0,state.index-1
 $('#nextBtn').addEventListener('click',()=>{state.index=Math.min(39,state.index+1);renderQuestion();});
 $('#flagBtn').addEventListener('click',()=>{const id=state.exam.questions[state.index].questionId;if(state.flagged.has(id))state.flagged.delete(id);else state.flagged.add(id);renderQuestion();saveAnswers();});
 $('#submitBtn').addEventListener('click',()=>submit(false));
-if(!token())say('Đăng nhập tại trang chính trước khi thi trực tuyến.');resume();
+if(!token())say('Đăng nhập tại trang chính trước khi thi trực tuyến.');else loadHistory();resume();
 })();
