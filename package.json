@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check public/cloud-client.js"
+    "check": "node --check server.js && node --check public/cloud-client.js && node --check lib/auth-validation.js && node --check test/auth-validation.test.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"
