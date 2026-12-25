@@ -11,6 +11,7 @@ const os = require('node:os');
 const AdmZip = require('adm-zip');
 const { MongoClient, ObjectId } = require('mongodb');
 const { validateRegistration, normalizeIdentity } = require('./lib/auth-validation');
+const { enhanceV4IndexHtml } = require('./lib/v4-html-enhancer');
 const { attachPlatformRoutes } = require('./lib/platform-routes');
 
 const PORT = Number(process.env.PORT || 10000);
@@ -208,6 +209,7 @@ app.put('/api/progress', authenticate, asyncRoute(async (req, res) => {
 
 app.use(express.static(APP_DIR, { index: false, maxAge: '1h' }));
 app.get('/cloud-client.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'cloud-client.js')));
+app.get('/learning-enhancements.js', (req, res) => res.sendFile(path.join(ROOT, 'public', 'learning-enhancements.js')));
 app.use('/portal-assets', express.static(path.join(ROOT, 'public'), { maxAge: '1h' }));
 app.get('/admin', (req, res) => res.sendFile(path.join(ROOT, 'public', 'admin.html')));
 app.get('/thi-thu-online', (req, res) => res.sendFile(path.join(ROOT, 'public', 'online-exam.html')));
@@ -220,9 +222,12 @@ app.get('/downloads/CNXHKH_UTE_Offline_V4.zip', (req, res) => {
 });
 app.get('/', (req, res) => {
   const original = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8');
-  const marker = '<script src="questions.js"></script>';
-  if (!original.includes(marker)) return res.status(500).send('Không tìm thấy điểm chèn cloud client trong V4.');
-  res.type('html').send(original.replace(marker, `${marker}<script src="/cloud-client.js"></script>`));
+  try {
+    return res.type('html').send(enhanceV4IndexHtml(original));
+  } catch (error) {
+    console.error('V4 page enhancement failed:', error);
+    return res.status(500).send('Không thể khởi tạo giao diện luyện tập V4 an toàn.');
+  }
 });
 
 async function start() {

@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check public/cloud-client.js && node --check lib/auth-validation.js && node --check lib/question-utils.js && node --check lib/platform-routes.js && node --check public/admin.js && node --check public/online-exam.js && node --check test/auth-validation.test.js && node --check test/platform-utils.test.js",
+    "check": "node --check server.js && node --check public/cloud-client.js && node --check public/learning-enhancements.js && node --check lib/auth-validation.js && node --check lib/v4-html-enhancer.js && node --check lib/question-utils.js && node --check lib/platform-routes.js && node --check public/admin.js && node --check public/online-exam.js && node --check test/auth-validation.test.js && node --check test/learning-enhancements.test.js && node --check test/platform-utils.test.js",
     "test": "node --test"
   },
   "engines": {
