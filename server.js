@@ -10,6 +10,7 @@ const path = require('node:path');
 const os = require('node:os');
 const AdmZip = require('adm-zip');
 const { MongoClient, ObjectId } = require('mongodb');
+const { validateRegistration, normalizeIdentity } = require('./lib/auth-validation');
 
 const PORT = Number(process.env.PORT || 10000);
 const DB_NAME = process.env.MONGODB_DB || 'cnxhkh_ute_v4';
@@ -126,15 +127,9 @@ app.get('/api/health', (req, res) => res.status(dbReady ? 200 : 503).json({
 }));
 
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
-  const displayName = String(req.body.displayName || '').trim().slice(0, 80);
-  const username = String(req.body.username || '').trim().toLowerCase();
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
-
-  if (displayName.length < 2) return res.status(400).json({ error: 'Tên hiển thị phải có ít nhất 2 ký tự.' });
-  if (!/^[a-z0-9._-]{3,30}$/.test(username)) return res.status(400).json({ error: 'Tên đăng nhập gồm 3–30 ký tự: chữ thường, số, dấu chấm, gạch dưới hoặc gạch ngang.' });
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 160) return res.status(400).json({ error: 'Email không hợp lệ.' });
-  if (password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Mật khẩu phải có từ 8 đến 128 ký tự.' });
+  const validation = validateRegistration(req.body);
+  if (validation.error) return res.status(400).json({ error: validation.error });
+  const { displayName, username, email, password } = validation.data;
 
   const passwordData = await hashPassword(password);
   try {
@@ -145,18 +140,28 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
     const user = await users.findOne({ _id: result.insertedId });
     return res.status(201).json({ token: issueToken(user), user: safeUser(user) });
   } catch (error) {
-    if (error.code === 11000) return res.status(409).json({ error: 'Email hoặc tên đăng nhập đã được sử dụng.' });
+    if (error.code === 11000) {
+      const duplicateField = Object.keys(error.keyPattern || {})[0];
+      const message = duplicateField === 'email'
+        ? 'Email này đã được sử dụng.'
+        : duplicateField === 'username'
+          ? 'Tên đăng nhập này đã được sử dụng.'
+          : 'Email hoặc tên đăng nhập đã được sử dụng.';
+      return res.status(409).json({ error: message });
+    }
     throw error;
   }
 }));
 
 app.post('/api/auth/login', asyncRoute(async (req, res) => {
-  const identity = String(req.body.identity || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
-  if (!identity || !password) return res.status(400).json({ error: 'Nhập email/tên đăng nhập và mật khẩu.' });
+  const identity = normalizeIdentity(req.body.identity);
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  if (!identity || !password || password.length > 128) {
+    return res.status(400).json({ error: 'Nhập email/tên đăng nhập và mật khẩu hợp lệ.' });
+  }
   const user = await users.findOne({ $or: [{ email: identity }, { username: identity }] });
   if (!user || !(await verifyPassword(password, user.salt, user.hash))) {
-    return res.status(401).json({ error: 'Thông tin đăng nhập không chính xác.' });
+    return res.status(401).json({ error: 'Email/tên đăng nhập hoặc mật khẩu không chính xác.' });
   }
   await users.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date(), updatedAt: new Date() } });
   return res.json({ token: issueToken(user), user: safeUser(user) });
