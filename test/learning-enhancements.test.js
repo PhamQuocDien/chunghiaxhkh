@@ -214,7 +214,8 @@ test('HTML enhancer inserts scripts before inline app code and patches all pract
   assert.ok(enhanced.indexOf('<script src="/learning-enhancements.js"></script>') < enhanced.indexOf('const BANK=window.CNXH_QUESTION_BANK'));
   assert.match(enhanced, /sampleChapterQuestions\(BANK,ch,count,level,BAND\)/);
   assert.match(enhanced, /sampleRandomQuestions\(BANK,chs,count/);
-  assert.match(enhanced, /createExamSample\(BANK,chaptersUse,BAND,counts\)/);
+  assert.match(enhanced, /api\.request\('\/api\/exams\/start'/);
+  assert.match(enhanced, /state\.questions=session\.questions\.map/);
   assert.match(enhanced, /renderOptionAnalysis\(q,state\.feedback\.selected,BANK,order\)/);
   assert.match(enhanced, /renderOptionAnalysis\(q,r\.userAnswers\[q\.id\],BANK,q\._optionOrder\)/);
   assert.match(enhanced, /Toàn bộ ngân hàng chương/);
