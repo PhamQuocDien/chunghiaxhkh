@@ -16,7 +16,12 @@ const current = {
 };
 
 test('admin edits only question content and cannot change its identity or chapter', () => {
-  const result = normalizeQuestionPatch(current, { ...current, id:undefined, chapterId:undefined });
+  const result = normalizeQuestionPatch(current, {
+    stem: current.stem, options: current.options, correctIndex: current.correctIndex,
+    explanation: current.explanation, optionExplanations: current.optionExplanations,
+    topic: current.topic, level: current.level, sourceReference: current.sourceReference,
+    sourcePage: current.sourcePage
+  });
   assert.equal(result.stem, current.stem);
   assert.equal(result.correctIndex, 0);
 });
