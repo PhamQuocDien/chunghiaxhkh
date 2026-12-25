@@ -27,8 +27,14 @@ test('admin edits only question content and cannot change its identity or chapte
 });
 
 test('admin edits reject missing explanations and duplicate options', () => {
-  assert.throws(() => normalizeQuestionPatch(current, { ...current, optionExplanations:['A','B','C','D'] }), /giải thích riêng/);
-  assert.throws(() => normalizeQuestionPatch(current, { ...current, options:['same','same','other','last'] }), /4 phương án khác nhau/);
+  const editable = {
+    stem: current.stem, options: current.options, correctIndex: current.correctIndex,
+    explanation: current.explanation, optionExplanations: current.optionExplanations,
+    topic: current.topic, level: current.level, sourceReference: current.sourceReference,
+    sourcePage: current.sourcePage
+  };
+  assert.throws(() => normalizeQuestionPatch(current, { ...editable, optionExplanations:['A','B','C','D'] }), /giải thích riêng/);
+  assert.throws(() => normalizeQuestionPatch(current, { ...editable, options:['same','same','other','last'] }), /4 phương án khác nhau/);
 });
 
 test('admin edits reject attempts to change identifiers and chapter ownership', () => {
