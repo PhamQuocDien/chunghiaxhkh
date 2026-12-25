@@ -25,7 +25,7 @@ if (!MONGODB_URI) throw new Error('MONGODB_URI is required.');
 
 function restoreOriginalV4() {
   const names = fs.readdirSync(ASSET_DIR)
-    .filter((name) => name.startsWith('v4.zip.b64.') && name.length === 13 && [...name.slice(-2)].every((c) => c >= '0' && c <= '9'))
+    .filter((name) => /^v4\\.zip\\.b64\\.\\d{2}(?:[ab]\\d?)?$/.test(name))
     .sort();
   if (!names.length) throw new Error('Original V4 archive parts are missing.');
   const encoded = names.map((name) => fs.readFileSync(path.join(ASSET_DIR, name), 'utf8').trim()).join('');
