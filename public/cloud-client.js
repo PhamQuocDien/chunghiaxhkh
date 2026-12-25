@@ -217,7 +217,7 @@
       if (remote.snapshot) {
         const local = snapshotLocal();
         const merged = mergeSnapshots(local, remote.snapshot);
-        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+        if (comparableSnapshot(merged) !== comparableSnapshot(local)) {
           writeSnapshot(merged); location.reload(); return;
         }
       }
