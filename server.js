@@ -12,6 +12,11 @@ const AdmZip = require('adm-zip');
 const { MongoClient, ObjectId } = require('mongodb');
 const { validateRegistration, normalizeIdentity } = require('./lib/auth-validation');
 const { enhanceV4IndexHtml } = require('./lib/v4-html-enhancer');
+const { loadQuestionBank } = require('./lib/bank-loader');
+const { createExamSession, toPublicSession, gradeExamSession } = require('./lib/exam-service');
+const { normalizeQuestionPatch } = require('./lib/admin-bank');
+const questionEnhancements = require('./public/learning-enhancements');
+const questionQuality = require('./public/learning-quality-layer');
 
 const PORT = Number(process.env.PORT || 10000);
 const DB_NAME = process.env.MONGODB_DB || 'cnxhkh_ute_v4';
@@ -62,6 +67,14 @@ function restoreOriginalV4() {
 
 restoreOriginalV4();
 
+const loadedQuestionBank = loadQuestionBank(APP_DIR);
+const questionBank = loadedQuestionBank.bank;
+const questionById = new Map(questionBank.map(question => [question.id, question]));
+const configuredAdminEmails = () => new Set(
+  String(process.env.ADMIN_EMAILS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean)
+);
+
+
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -72,6 +85,11 @@ app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHe
 const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 15000 });
 let users;
 let learning;
+let examSessions;
+let examAttempts;
+let bankOverrides;
+let questionRevisions;
+let adminAuditLogs;
 let dbReady = false;
 
 function asyncRoute(handler) {
@@ -84,7 +102,8 @@ function safeUser(user) {
     username: user.username,
     email: user.email,
     displayName: user.displayName,
-    createdAt: user.createdAt
+    createdAt: user.createdAt,
+    role: user.role || 'student'
   };
 }
 
@@ -106,6 +125,17 @@ async function verifyPassword(password, salt, expectedHash) {
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
+async function requireAdmin(req, res, next) {
+  try {
+    const user = await users.findOne({ _id: req.userId }, { projection: { role: 1, email: 1 } });
+    if (!user || user.role !== 'admin') return res.status(403).json({ error: 'Bạn không có quyền quản trị ngân hàng câu hỏi.' });
+    req.adminUser = user;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
 function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
@@ -124,7 +154,9 @@ app.get('/api/health', (req, res) => res.status(dbReady ? 200 : 503).json({
   status: dbReady ? 'ok' : 'starting',
   service: 'cnxhkh-ute-v4',
   database: dbReady ? 'connected' : 'disconnected',
-  offlineBank: 'verified'
+  offlineBank: 'verified',
+  questionCount: loadedQuestionBank.count,
+  questionBankSha256: loadedQuestionBank.sha256
 }));
 
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
@@ -136,6 +168,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
   try {
     const result = await users.insertOne({
       displayName, username, email, ...passwordData,
+      role: configuredAdminEmails().has(email) ? 'admin' : 'student',
       createdAt: new Date(), updatedAt: new Date()
     });
     const user = await users.findOne({ _id: result.insertedId });
@@ -164,7 +197,9 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
   if (!user || !(await verifyPassword(password, user.salt, user.hash))) {
     return res.status(401).json({ error: 'Email/tên đăng nhập hoặc mật khẩu không chính xác.' });
   }
-  await users.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date(), updatedAt: new Date() } });
+  const roleUpdate = configuredAdminEmails().has(user.email) ? 'admin' : (user.role || 'student');
+  await users.updateOne({ _id: user._id }, { $set: { role: roleUpdate, lastLoginAt: new Date(), updatedAt: new Date() } });
+  user.role = roleUpdate;
   return res.json({ token: issueToken(user), user: safeUser(user) });
 }));
 
@@ -172,6 +207,223 @@ app.get('/api/auth/me', authenticate, asyncRoute(async (req, res) => {
   const user = await users.findOne({ _id: req.userId }, { projection: { hash: 0, salt: 0 } });
   if (!user) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
   res.json({ user: safeUser(user) });
+}));
+
+app.post('/api/exams/start', authenticate, asyncRoute(async (req, res) => {
+  const sessionId = crypto.randomUUID();
+  let session;
+  try {
+    session = createExamSession({
+      sessionId,
+      userId: req.userId,
+      level: req.body.level,
+      chapters: Array.isArray(req.body.chapters) ? req.body.chapters : [],
+      bank: questionBank,
+      enhancements: questionEnhancements,
+      now: new Date(),
+      randomInt: max => crypto.randomInt(max)
+    });
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Không thể tạo đề thi.' });
+  }
+  await examSessions.insertOne(session);
+  return res.status(201).json({ session: toPublicSession(session) });
+}));
+
+app.get('/api/exams/:sessionId', authenticate, asyncRoute(async (req, res) => {
+  const session = await examSessions.findOne({ _id: req.params.sessionId, userId: req.userId });
+  if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên thi.' });
+  if (session.status === 'submitted' && session.result) {
+    return res.json({ status: 'submitted', result: session.result });
+  }
+  if (session.status !== 'in_progress') return res.status(410).json({ error: 'Phiên thi này không còn hoạt động.' });
+  return res.json({
+    status: session.status,
+    session: { ...toPublicSession(session), answers: session.answers || {} }
+  });
+}));
+
+app.put('/api/exams/:sessionId/answers/:questionId', authenticate, asyncRoute(async (req, res) => {
+  const selectedOption = req.body.selectedOption;
+  if (!Number.isInteger(selectedOption) || selectedOption < 0 || selectedOption > 3) {
+    return res.status(400).json({ error: 'Lựa chọn đáp án không hợp lệ.' });
+  }
+  const now = new Date();
+  const filter = {
+    _id: req.params.sessionId,
+    userId: req.userId,
+    status: 'in_progress',
+    expiresAt: { $gt: now },
+    'questionData.questionId': req.params.questionId
+  };
+  const field = 'answers.' + req.params.questionId;
+  const result = await examSessions.updateOne(filter, {
+    $set: { [field]: selectedOption, updatedAt: now }
+  });
+  if (result.matchedCount !== 1) {
+    const session = await examSessions.findOne({ _id: req.params.sessionId, userId: req.userId }, { projection: { status: 1, expiresAt: 1 } });
+    if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên thi hoặc câu hỏi.' });
+    if (session.status !== 'in_progress') return res.status(409).json({ error: 'Bài thi đã được nộp.' });
+    return res.status(410).json({ error: 'Đã hết thời gian. Máy chủ không nhận thêm đáp án.' });
+  }
+  return res.json({ saved: true, savedAt: now });
+}));
+
+app.post('/api/exams/:sessionId/submit', authenticate, asyncRoute(async (req, res) => {
+  const session = await examSessions.findOne({ _id: req.params.sessionId, userId: req.userId });
+  if (!session) return res.status(404).json({ error: 'Không tìm thấy phiên thi.' });
+  if (session.status === 'submitted' && session.result) return res.json({ result: session.result, alreadySubmitted: true });
+  if (session.status !== 'in_progress') return res.status(409).json({ error: 'Phiên thi đã đóng.' });
+
+  const now = new Date();
+  const deadline = new Date(session.expiresAt);
+  const isExpired = now >= deadline;
+  let result;
+  try {
+    result = gradeExamSession(session, session.answers || {}, isExpired ? deadline : now, isExpired || req.body.auto === true);
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Không thể chấm bài thi.' });
+  }
+
+  const updated = await examSessions.updateOne(
+    { _id: session._id, userId: req.userId, status: 'in_progress' },
+    { $set: { status: 'submitted', submittedAt: now, result, updatedAt: now } }
+  );
+  if (updated.matchedCount !== 1) {
+    const latest = await examSessions.findOne({ _id: session._id, userId: req.userId });
+    if (latest?.result) return res.json({ result: latest.result, alreadySubmitted: true });
+    return res.status(409).json({ error: 'Phiên thi đã được nộp ở một thiết bị khác.' });
+  }
+
+  await examAttempts.updateOne(
+    { sessionId: String(session._id) },
+    { $setOnInsert: {
+      sessionId: String(session._id), userId: req.userId, examLevel: result.examLevel,
+      chapterIds: result.chapterIds, correct: result.correct, total: result.total,
+      score: 10 * result.correct / result.total, startedAt: result.startedAt,
+      submittedAt: result.submittedAt, durationLabel: result.durationLabel,
+      auto: result.auto, questionIds: result.questions.map(question => question.id)
+    } },
+    { upsert: true }
+  );
+  return res.json({ result });
+}));
+
+app.get('/api/exams/history', authenticate, asyncRoute(async (req, res) => {
+  const records = await examAttempts.find({ userId: req.userId })
+    .sort({ submittedAt: -1 }).limit(100).toArray();
+  return res.json({ attempts: records.map(record => ({
+    sessionId: record.sessionId, examLevel: record.examLevel,
+    chapterIds: record.chapterIds, correct: record.correct, total: record.total,
+    score: record.score, submittedAt: record.submittedAt,
+    durationLabel: record.durationLabel, auto: record.auto
+  })) });
+}));
+
+app.get('/api/admin/questions', authenticate, asyncRoute(async (req, res, next) => {
+  if (req.userId) return requireAdmin(req, res, async () => {
+    const chapter = req.query.chapter ? Number(req.query.chapter) : null;
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 40));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const query = String(req.query.q || '').trim().toLocaleLowerCase('vi');
+    const report = questionQuality.auditBank(questionBank);
+    const weakIds = new Set(report.suspiciousDistractors.map(item => item.id));
+    const lengthIds = new Set(report.correctOptionLengthBiasIds);
+    let rows = questionBank.filter(question => {
+      if (chapter && question.chapterId !== chapter) return false;
+      if (query && !(question.stem + ' ' + question.topic + ' ' + question.id).toLocaleLowerCase('vi').includes(query)) return false;
+      const status = String(req.query.status || 'all');
+      if (status === 'flagged' && !weakIds.has(question.id) && !lengthIds.has(question.id)) return false;
+      if (status === 'reviewed' && question.reviewStatus !== 'admin-reviewed') return false;
+      if (status === 'unreviewed' && question.reviewStatus === 'admin-reviewed') return false;
+      return true;
+    });
+    const total = rows.length;
+    rows = rows.slice((page - 1) * limit, page * limit).map(question => ({
+      ...question,
+      qualityFlags: {
+        suspiciousDistractor: weakIds.has(question.id),
+        correctOptionLengthBias: lengthIds.has(question.id)
+      }
+    }));
+    return res.json({ items: rows, total, page, limit, qualitySignals: {
+      suspiciousDistractorQuestions: report.suspiciousDistractorCount,
+      correctOptionLengthBiasQuestions: report.correctOptionLengthBiasCount
+    } });
+  });
+  return next();
+}));
+
+app.get('/api/admin/questions/:questionId/revisions', authenticate, asyncRoute(async (req, res) => {
+  await requireAdmin(req, res, async () => {
+    const rows = await questionRevisions.find({ questionId: req.params.questionId })
+      .sort({ revision: -1 }).limit(100).toArray();
+    res.json({ revisions: rows });
+  });
+}));
+
+app.patch('/api/admin/questions/:questionId', authenticate, asyncRoute(async (req, res) => {
+  await requireAdmin(req, res, async () => {
+    const currentQuestion = questionById.get(req.params.questionId);
+    if (!currentQuestion) return res.status(404).json({ error: 'Không tìm thấy câu hỏi.' });
+    let data;
+    try {
+      data = normalizeQuestionPatch(currentQuestion, req.body);
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+    const currentOverride = await bankOverrides.findOne({ questionId: req.params.questionId });
+    const revision = Number(currentOverride?.revision || 0) + 1;
+    const now = new Date();
+    const record = {
+      questionId: req.params.questionId, revision, data, status: 'published',
+      updatedBy: req.userId, editNote: String(req.body.note || '').slice(0, 500),
+      updatedAt: now
+    };
+    await bankOverrides.updateOne(
+      { questionId: req.params.questionId },
+      { $set: record },
+      { upsert: true }
+    );
+    await questionRevisions.insertOne({
+      ...record,
+      before: currentOverride?.data || null,
+      action: currentOverride ? 'updated' : 'created'
+    });
+    await adminAuditLogs.insertOne({
+      actorId: req.userId, action: currentOverride ? 'question.updated' : 'question.created',
+      targetId: req.params.questionId, revision, createdAt: now
+    });
+    Object.assign(currentQuestion, data, { reviewStatus: 'admin-reviewed', questionReview: 'admin-reviewed' });
+    questionQuality.ensureOptionExplanations(currentQuestion, questionBank);
+    return res.json({ saved: true, question: currentQuestion, revision });
+  });
+}));
+
+app.post('/api/admin/questions/:questionId/revisions/:revision/restore', authenticate, asyncRoute(async (req, res) => {
+  await requireAdmin(req, res, async () => {
+    const currentQuestion = questionById.get(req.params.questionId);
+    if (!currentQuestion) return res.status(404).json({ error: 'Không tìm thấy câu hỏi.' });
+    const previous = await questionRevisions.findOne({
+      questionId: req.params.questionId, revision: Number(req.params.revision)
+    });
+    if (!previous?.after && !previous?.data) return res.status(404).json({ error: 'Không tìm thấy phiên bản cần khôi phục.' });
+    const data = previous.after || previous.data;
+    const currentOverride = await bankOverrides.findOne({ questionId: req.params.questionId });
+    const revision = Number(currentOverride?.revision || 0) + 1;
+    const now = new Date();
+    const record = {
+      questionId: req.params.questionId, revision, data, status: 'published',
+      updatedBy: req.userId, editNote: 'Khôi phục từ phiên bản ' + req.params.revision,
+      updatedAt: now
+    };
+    await bankOverrides.updateOne({ questionId: req.params.questionId }, { $set: record }, { upsert: true });
+    await questionRevisions.insertOne({ ...record, before: currentOverride?.data || null, action: 'restored', restoredFrom: Number(req.params.revision) });
+    await adminAuditLogs.insertOne({ actorId: req.userId, action: 'question.restored', targetId: req.params.questionId, revision, createdAt: now });
+    Object.assign(currentQuestion, data, { reviewStatus: 'admin-reviewed', questionReview: 'admin-reviewed' });
+    questionQuality.ensureOptionExplanations(currentQuestion, questionBank);
+    return res.json({ restored: true, question: currentQuestion, revision });
+  });
 }));
 
 app.get('/api/progress', authenticate, asyncRoute(async (req, res) => {
@@ -238,10 +490,26 @@ async function start() {
   const db = client.db(DB_NAME);
   users = db.collection('users');
   learning = db.collection('learningdatas');
+  examSessions = db.collection('examSessions');
+  examAttempts = db.collection('examAttempts');
+  bankOverrides = db.collection('questionOverrides');
+  questionRevisions = db.collection('questionRevisions');
+  adminAuditLogs = db.collection('adminAuditLogs');
+  const persistedOverrides = await bankOverrides.find({ status: 'published' }).toArray();
+  for (const override of persistedOverrides) {
+    const question = questionById.get(override.questionId);
+    if (question && override.data) Object.assign(question, override.data, { reviewStatus: 'admin-reviewed', questionReview: 'admin-reviewed' });
+  }
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true }),
     users.createIndex({ username: 1 }, { unique: true }),
-    learning.createIndex({ userId: 1 }, { unique: true })
+    learning.createIndex({ userId: 1 }, { unique: true }),
+    examSessions.createIndex({ userId: 1, status: 1, startedAt: -1 }),
+    examAttempts.createIndex({ sessionId: 1 }, { unique: true }),
+    examAttempts.createIndex({ userId: 1, submittedAt: -1 }),
+    bankOverrides.createIndex({ questionId: 1 }, { unique: true }),
+    questionRevisions.createIndex({ questionId: 1, revision: -1 }, { unique: true }),
+    adminAuditLogs.createIndex({ actorId: 1, createdAt: -1 })
   ]);
   dbReady = true;
   app.listen(PORT, '0.0.0.0', () => console.log(`CNXHKH UTE V4 listening on ${PORT}`));
