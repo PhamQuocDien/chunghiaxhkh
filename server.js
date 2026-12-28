@@ -227,7 +227,7 @@ app.get('/api/internal/learnhub/pro-codes', requireLearnHubInternal, asyncRoute(
 app.post('/api/internal/learnhub/redeem', requireLearnHubInternal, asyncRoute(async (req, res) => {
   const codeHash = String(req.body?.codeHash || '').toLowerCase();
   const email = String(req.body?.email || '').trim().toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(codeHash) || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (!/^[a-f0-9]{64}$/.test(codeHash) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: 'Mã code hoặc email không hợp lệ.' });
   }
   const now = new Date();
@@ -273,7 +273,7 @@ app.post('/api/internal/learnhub/redeem', requireLearnHubInternal, asyncRoute(as
 
 app.get('/api/internal/learnhub/pro-status', requireLearnHubInternal, asyncRoute(async (req, res) => {
   const email = String(req.query?.email || '').trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ error: 'Email không hợp lệ.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Email không hợp lệ.' });
   const record = await learnHubProEntitlements.findOne({ email });
   return res.json({ entitlement: record ? {
     plan: record.plan, status: record.status, expiresAt: record.expiresAt || null,
@@ -287,7 +287,7 @@ app.post('/api/internal/learnhub/account', requireLearnHubInternal, asyncRoute(a
   const username = String(req.body?.username || '').trim().toLowerCase();
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const createIfMissing = req.body?.createIfMissing === true;
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 160) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) {
     return res.status(400).json({ error: 'Email không hợp lệ.' });
   }
   if (password.length < 8 || password.length > 128) {
