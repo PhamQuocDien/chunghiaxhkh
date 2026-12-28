@@ -106,7 +106,8 @@ function safeUser(user) {
     email: user.email,
     displayName: user.displayName,
     createdAt: user.createdAt,
-    role: user.role || 'student'
+    role: user.role || 'student',
+    subscription: user.subscription || { plan: 'free', status: 'active' }
   };
 }
 
@@ -280,6 +281,48 @@ app.get('/api/internal/learnhub/pro-status', requireLearnHubInternal, asyncRoute
   } : { plan: 'free', status: 'active', expiresAt: null } });
 }));
 
+app.post('/api/internal/learnhub/account', requireLearnHubInternal, asyncRoute(async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const displayName = String(req.body?.displayName || '').trim().slice(0, 80);
+  const username = String(req.body?.username || '').trim().toLowerCase();
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const createIfMissing = req.body?.createIfMissing === true;
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 160) {
+    return res.status(400).json({ error: 'Email không hợp lệ.' });
+  }
+  if (password.length < 8 || password.length > 128) {
+    return res.status(400).json({ error: 'Mật khẩu phải có từ 8 đến 128 ký tự.' });
+  }
+  let user = await users.findOne({ email });
+  if (user) {
+    if (!(await verifyPassword(password, user.salt, user.hash))) {
+      return res.status(401).json({ error: 'Mật khẩu tài khoản CNXHKH không khớp. Hãy kiểm tra tài khoản hiện có.' });
+    }
+    await users.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date(), updatedAt: new Date() } });
+    return res.json({ token: issueToken(user), user: safeUser(user), created: false });
+  }
+  if (!createIfMissing) return res.status(404).json({ error: 'Tài khoản CNXHKH chưa tồn tại.' });
+  if (displayName.length < 2 || !/^[a-z0-9._-]{3,30}$/.test(username)) {
+    return res.status(400).json({ error: 'Tên hiển thị hoặc tên đăng nhập không hợp lệ.' });
+  }
+  const duplicateUsername = await users.findOne({ username });
+  if (duplicateUsername) return res.status(409).json({ error: 'Tên đăng nhập CNXHKH đã được sử dụng.' });
+  const passwordData = await hashPassword(password);
+  try {
+    const result = await users.insertOne({
+      displayName, username, email, ...passwordData,
+      role: 'student',
+      subscription: { plan: 'free', status: 'active' },
+      createdAt: new Date(), updatedAt: new Date()
+    });
+    user = await users.findOne({ _id: result.insertedId });
+    return res.status(201).json({ token: issueToken(user), user: safeUser(user), created: true });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ error: 'Email hoặc tên đăng nhập CNXHKH đã được sử dụng.' });
+    throw error;
+  }
+}));
+
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
   const validation = validateRegistration(req.body);
   if (validation.error) return res.status(400).json({ error: validation.error });
@@ -290,6 +333,7 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
     const result = await users.insertOne({
       displayName, username, email, ...passwordData,
       role: configuredAdminEmails().has(email) ? 'admin' : 'student',
+      subscription: { plan: 'free', status: 'active' },
       createdAt: new Date(), updatedAt: new Date()
     });
     const user = await users.findOne({ _id: result.insertedId });
