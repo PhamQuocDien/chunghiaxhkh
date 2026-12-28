@@ -21,6 +21,7 @@ const questionQuality = require('./public/learning-quality-layer');
 const PORT = Number(process.env.PORT || 10000);
 const DB_NAME = process.env.MONGODB_DB || 'cnxhkh_ute_v4';
 const JWT_SECRET = process.env.JWT_SECRET;
+const LEARNHUB_INTERNAL_SECRET = process.env.LEARNHUB_INTERNAL_SECRET || '';
 const MONGODB_URI = process.env.MONGODB_URI;
 const ROOT = __dirname;
 const ASSET_DIR = path.join(ROOT, 'assets');
@@ -90,6 +91,8 @@ let examAttempts;
 let bankOverrides;
 let questionRevisions;
 let adminAuditLogs;
+let learnHubProCodes;
+let learnHubProEntitlements;
 let dbReady = false;
 
 function asyncRoute(handler) {
@@ -136,6 +139,19 @@ async function requireAdmin(req, res, next) {
   }
 }
 
+function requireLearnHubInternal(req, res, next) {
+  const supplied = req.headers['x-learnhub-internal'] || '';
+  if (!LEARNHUB_INTERNAL_SECRET || typeof supplied !== 'string') {
+    return res.status(503).json({ error: 'LearnHub internal integration is not configured.' });
+  }
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(LEARNHUB_INTERNAL_SECRET);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Unauthorized internal request.' });
+  }
+  return next();
+}
+
 function authenticate(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
@@ -157,6 +173,111 @@ app.get('/api/health', (req, res) => res.status(dbReady ? 200 : 503).json({
   offlineBank: 'verified',
   questionCount: loadedQuestionBank.count,
   questionBankSha256: loadedQuestionBank.sha256
+}));
+
+// Private LearnHub integration endpoints. The shared secret is never exposed to browsers.
+app.post('/api/internal/learnhub/pro-codes', requireLearnHubInternal, asyncRoute(async (req, res) => {
+  const codeHash = String(req.body?.codeHash || '').toLowerCase();
+  const maxUses = Number(req.body?.maxUses);
+  const expiresAt = req.body?.expiresAt ? new Date(req.body.expiresAt) : null;
+  const label = String(req.body?.label || '').trim().slice(0, 120);
+  if (!/^[a-f0-9]{64}$/.test(codeHash)) return res.status(400).json({ error: 'Mã code không hợp lệ.' });
+  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10000) {
+    return res.status(400).json({ error: 'Số lượt dùng phải từ 1 đến 10.000.' });
+  }
+  if (expiresAt && Number.isNaN(expiresAt.getTime())) return res.status(400).json({ error: 'Ngày hết hạn không hợp lệ.' });
+  const now = new Date();
+  try {
+    await learnHubProCodes.insertOne({
+      codeHash,
+      codeLast4: String(req.body?.codeLast4 || '').slice(-4),
+      label,
+      maxUses,
+      usedCount: 0,
+      redeemedEmails: [],
+      active: true,
+      createdBy: 'LearnHub Admin',
+      createdAt: now,
+      expiresAt
+    });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ error: 'Mã code đã tồn tại, hãy tạo mã khác.' });
+    throw error;
+  }
+  return res.status(201).json({ created: true, codeLast4: String(req.body?.codeLast4 || '').slice(-4), maxUses, usedCount: 0, expiresAt });
+}));
+
+app.get('/api/internal/learnhub/pro-codes', requireLearnHubInternal, asyncRoute(async (_req, res) => {
+  const rows = await learnHubProCodes.find({}, {
+    projection: { codeHash: 0, redeemedEmails: 0 }
+  }).sort({ createdAt: -1 }).limit(200).toArray();
+  return res.json({ codes: rows.map(row => ({
+    id: String(row._id),
+    codeLast4: row.codeLast4 || '',
+    label: row.label || '',
+    maxUses: row.maxUses,
+    usedCount: row.usedCount || 0,
+    active: row.active !== false,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt || null
+  })) });
+}));
+
+app.post('/api/internal/learnhub/redeem', requireLearnHubInternal, asyncRoute(async (req, res) => {
+  const codeHash = String(req.body?.codeHash || '').toLowerCase();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(codeHash) || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Mã code hoặc email không hợp lệ.' });
+  }
+  const now = new Date();
+  const code = await learnHubProCodes.findOne({ codeHash });
+  if (!code || code.active === false) return res.status(404).json({ error: 'Mã Pro không tồn tại hoặc đã bị vô hiệu hóa.' });
+  if (code.expiresAt && code.expiresAt <= now) return res.status(410).json({ error: 'Mã Pro đã hết hạn.' });
+  if ((code.usedCount || 0) >= code.maxUses) return res.status(410).json({ error: 'Mã Pro đã dùng hết lượt.' });
+  if ((code.redeemedEmails || []).includes(email)) return res.status(409).json({ error: 'Tài khoản này đã sử dụng mã Pro.' });
+
+  const updated = await learnHubProCodes.updateOne(
+    {
+      _id: code._id,
+      active: { $ne: false },
+      usedCount: { $lt: code.maxUses },
+      redeemedEmails: { $ne: email },
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }]
+    },
+    { $inc: { usedCount: 1 }, $addToSet: { redeemedEmails: email } }
+  );
+  if (updated.modifiedCount !== 1) {
+    return res.status(409).json({ error: 'Mã vừa được dùng hết lượt hoặc tài khoản đã sử dụng mã này.' });
+  }
+
+  const entitlement = {
+    email,
+    plan: 'pro',
+    status: 'active',
+    source: 'redeem-code',
+    codeLast4: code.codeLast4 || '',
+    updatedAt: now
+  };
+  await learnHubProEntitlements.updateOne(
+    { email },
+    { $set: entitlement, $setOnInsert: { createdAt: now } },
+    { upsert: true }
+  );
+  await users.updateOne(
+    { email },
+    { $set: { subscription: entitlement, updatedAt: now } }
+  );
+  return res.json({ redeemed: true, entitlement: { plan: 'pro', status: 'active', email, codeLast4: entitlement.codeLast4, updatedAt: now } });
+}));
+
+app.get('/api/internal/learnhub/pro-status', requireLearnHubInternal, asyncRoute(async (req, res) => {
+  const email = String(req.query?.email || '').trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ error: 'Email không hợp lệ.' });
+  const record = await learnHubProEntitlements.findOne({ email });
+  return res.json({ entitlement: record ? {
+    plan: record.plan, status: record.status, expiresAt: record.expiresAt || null,
+    source: record.source, codeLast4: record.codeLast4 || '', updatedAt: record.updatedAt
+  } : { plan: 'free', status: 'active', expiresAt: null } });
 }));
 
 app.post('/api/auth/register', asyncRoute(async (req, res) => {
@@ -514,6 +635,8 @@ async function start() {
   bankOverrides = db.collection('questionOverrides');
   questionRevisions = db.collection('questionRevisions');
   adminAuditLogs = db.collection('adminAuditLogs');
+  learnHubProCodes = db.collection('learnhubProCodes');
+  learnHubProEntitlements = db.collection('learnhubProEntitlements');
   const persistedOverrides = await bankOverrides.find({ status: 'published' }).toArray();
   for (const override of persistedOverrides) {
     const question = questionById.get(override.questionId);
@@ -528,7 +651,9 @@ async function start() {
     examAttempts.createIndex({ userId: 1, submittedAt: -1 }),
     bankOverrides.createIndex({ questionId: 1 }, { unique: true }),
     questionRevisions.createIndex({ questionId: 1, revision: -1 }, { unique: true }),
-    adminAuditLogs.createIndex({ actorId: 1, createdAt: -1 })
+    adminAuditLogs.createIndex({ actorId: 1, createdAt: -1 }),
+    learnHubProCodes.createIndex({ codeHash: 1 }, { unique: true }),
+    learnHubProEntitlements.createIndex({ email: 1 }, { unique: true })
   ]);
   dbReady = true;
   app.listen(PORT, '0.0.0.0', () => console.log(`CNXHKH UTE V4 listening on ${PORT}`));
