@@ -93,6 +93,7 @@ let questionRevisions;
 let adminAuditLogs;
 let learnHubProCodes;
 let learnHubProEntitlements;
+let learnHubCourseAccess;
 let dbReady = false;
 
 function asyncRoute(handler) {
@@ -279,6 +280,40 @@ app.get('/api/internal/learnhub/pro-status', requireLearnHubInternal, asyncRoute
     plan: record.plan, status: record.status, expiresAt: record.expiresAt || null,
     source: record.source, codeLast4: record.codeLast4 || '', updatedAt: record.updatedAt
   } : { plan: 'free', status: 'active', expiresAt: null } });
+}));
+
+app.get('/api/internal/learnhub/course-access', requireLearnHubInternal, asyncRoute(async (_req, res) => {
+  const record = await learnHubCourseAccess.findOne({ _id: 'global' });
+  const defaults = {
+    cnxhkh: { locked: false },
+    tthcm: { locked: false },
+    mangmaytinh: { locked: false }
+  };
+  const courses = { ...defaults, ...(record?.courses || {}) };
+  return res.json({ courses, updatedAt: record?.updatedAt || null, updatedBy: record?.updatedBy || null });
+}));
+
+app.post('/api/internal/learnhub/course-access', requireLearnHubInternal, asyncRoute(async (req, res) => {
+  const input = req.body?.courses;
+  const keys = ['cnxhkh', 'tthcm', 'mangmaytinh'];
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return res.status(400).json({ error: 'Thiết lập khóa học không hợp lệ.' });
+  }
+  const courses = {};
+  for (const key of keys) {
+    if (!input[key] || typeof input[key].locked !== 'boolean') {
+      return res.status(400).json({ error: 'Thiếu trạng thái khóa hợp lệ cho học phần: ' + key });
+    }
+    courses[key] = { locked: input[key].locked };
+  }
+  const updatedAt = new Date();
+  const updatedBy = String(req.body?.updatedBy || 'LearnHub Admin').slice(0, 100);
+  await learnHubCourseAccess.updateOne(
+    { _id: 'global' },
+    { $set: { courses, updatedAt, updatedBy }, $setOnInsert: { createdAt: updatedAt } },
+    { upsert: true }
+  );
+  return res.json({ saved: true, courses, updatedAt, updatedBy });
 }));
 
 app.post('/api/internal/learnhub/account', requireLearnHubInternal, asyncRoute(async (req, res) => {
@@ -681,6 +716,7 @@ async function start() {
   adminAuditLogs = db.collection('adminAuditLogs');
   learnHubProCodes = db.collection('learnhubProCodes');
   learnHubProEntitlements = db.collection('learnhubProEntitlements');
+  learnHubCourseAccess = db.collection('learnhubCourseAccess');
   const persistedOverrides = await bankOverrides.find({ status: 'published' }).toArray();
   for (const override of persistedOverrides) {
     const question = questionById.get(override.questionId);
