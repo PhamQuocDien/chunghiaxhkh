@@ -155,10 +155,17 @@ function requireLearnHubInternal(req, res, next) {
 
   // Keep the original shared-secret path and accept a second server-only
   // credential for the LearnHub Vercel project integration.
-  if (matches(supplied, LEARNHUB_INTERNAL_SECRET) ||
-      matches(alternate, CNXH_INTERNAL_BYPASS_SECRET)) {
-    return next();
-  }
+  const primaryMatch = matches(supplied, LEARNHUB_INTERNAL_SECRET);
+  const alternateMatch = matches(alternate, CNXH_INTERNAL_BYPASS_SECRET);
+  if (primaryMatch || alternateMatch) return next();
+
+  console.warn('LearnHub internal auth rejected:', {
+    primaryConfigured: Boolean(LEARNHUB_INTERNAL_SECRET),
+    primaryExpectedLength: LEARNHUB_INTERNAL_SECRET.length,
+    primarySuppliedLength: typeof supplied === 'string' ? supplied.length : 0,
+    alternateConfigured: Boolean(CNXH_INTERNAL_BYPASS_SECRET),
+    alternateSupplied: Boolean(alternate)
+  });
 
   if (!LEARNHUB_INTERNAL_SECRET && !CNXH_INTERNAL_BYPASS_SECRET) {
     return res.status(503).json({ error: 'LearnHub internal integration is not configured.' });
