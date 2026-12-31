@@ -287,7 +287,8 @@ app.get('/api/internal/learnhub/course-access', requireLearnHubInternal, asyncRo
   const defaults = {
     cnxhkh: { locked: false },
     tthcm: { locked: false },
-    mangmaytinh: { locked: false }
+    mangmaytinh: { locked: false },
+    ktmt: { locked: false }
   };
   const courses = { ...defaults, ...(record?.courses || {}) };
   return res.json({ courses, updatedAt: record?.updatedAt || null, updatedBy: record?.updatedBy || null });
@@ -295,7 +296,7 @@ app.get('/api/internal/learnhub/course-access', requireLearnHubInternal, asyncRo
 
 app.post('/api/internal/learnhub/course-access', requireLearnHubInternal, asyncRoute(async (req, res) => {
   const input = req.body?.courses;
-  const keys = ['cnxhkh', 'tthcm', 'mangmaytinh'];
+  const keys = ['cnxhkh', 'tthcm', 'mangmaytinh', 'ktmt'];
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return res.status(400).json({ error: 'Thiết lập khóa học không hợp lệ.' });
   }
