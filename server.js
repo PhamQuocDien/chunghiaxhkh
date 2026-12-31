@@ -22,6 +22,7 @@ const PORT = Number(process.env.PORT || 10000);
 const DB_NAME = process.env.MONGODB_DB || 'cnxhkh_ute_v4';
 const JWT_SECRET = process.env.JWT_SECRET;
 const LEARNHUB_INTERNAL_SECRET = process.env.LEARNHUB_INTERNAL_SECRET || '';
+const CNXH_INTERNAL_BYPASS_SECRET = process.env.CNXH_INTERNAL_BYPASS_SECRET || '';
 const MONGODB_URI = process.env.MONGODB_URI;
 const ROOT = __dirname;
 const ASSET_DIR = path.join(ROOT, 'assets');
@@ -143,15 +144,26 @@ async function requireAdmin(req, res, next) {
 
 function requireLearnHubInternal(req, res, next) {
   const supplied = req.headers['x-learnhub-internal'] || '';
-  if (!LEARNHUB_INTERNAL_SECRET || typeof supplied !== 'string') {
+  const alternate = req.headers['x-learnhub-vercel-internal'] || '';
+
+  const matches = (candidate, expected) => {
+    if (!expected || typeof candidate !== 'string') return false;
+    const a = Buffer.from(candidate);
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  // Keep the original shared-secret path and accept a second server-only
+  // credential for the LearnHub Vercel project integration.
+  if (matches(supplied, LEARNHUB_INTERNAL_SECRET) ||
+      matches(alternate, CNXH_INTERNAL_BYPASS_SECRET)) {
+    return next();
+  }
+
+  if (!LEARNHUB_INTERNAL_SECRET && !CNXH_INTERNAL_BYPASS_SECRET) {
     return res.status(503).json({ error: 'LearnHub internal integration is not configured.' });
   }
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(LEARNHUB_INTERNAL_SECRET);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: 'Unauthorized internal request.' });
-  }
-  return next();
+  return res.status(401).json({ error: 'Unauthorized internal request.' });
 }
 
 function authenticate(req, res, next) {
