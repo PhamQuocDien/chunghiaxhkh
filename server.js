@@ -670,6 +670,7 @@ app.put('/api/progress', authenticate, asyncRoute(async (req, res) => {
   res.json({ saved: true, updatedAt: now });
 }));
 
+app.get('/learnhub-cyber.css', (req, res) => { res.set('Cache-Control','public, max-age=300'); res.sendFile(path.join(ROOT,'public','learnhub-cyber.css')); });
 app.use(express.static(APP_DIR, { index: false, maxAge: '1h' }));
 app.get('/cloud-client.js', (req, res) => {
   res.set('Cache-Control', 'no-store, max-age=0');
